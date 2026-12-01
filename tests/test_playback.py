@@ -1,0 +1,210 @@
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QApplication
+
+from mosaic.testing import click, hover, landed, press, type_text, wait, wait_until
+
+pytestmark = pytest.mark.gui
+
+
+def drift(player):
+    """How far the tiles are from the first one, within their parts."""
+    times = [t - o for t, o in zip(player.times[: player.parts], player.offsets) if t is not None]
+    return max(times) - min(times)
+
+
+def test_every_tile_plays_its_part_in_sync(player):
+    assert player.parts == 16 and player.chunk == pytest.approx(10.0, abs=0.05)
+    press(Qt.Key_Space)
+    assert player.playing
+    wait(2)
+    assert player.position() > 1.0
+    assert drift(player) < 0.15
+    for n in (0, 7, 15):
+        assert player.times[n] - player.offsets[n] == pytest.approx(player.position(), abs=0.15)
+    press(Qt.Key_Space)
+    assert not player.playing
+
+
+@pytest.mark.parametrize(
+    "key, modifiers, expected",
+    [(Qt.Key_Right, Qt.NoModifier, 10.0), (Qt.Key_Left, Qt.NoModifier, 0.0),
+     (Qt.Key_Right, Qt.ShiftModifier, 5.5), (Qt.Key_Left, Qt.ShiftModifier, 4.5)],
+)  # fmt: skip
+def test_arrows_seek_the_enlarged_tile(player, key, modifiers, expected):
+    """5 s, or half a second with Shift, from 5 s into the part."""
+    player.zoom(2)
+    player.seek_zoomed(5.0)
+    landed(player)
+    wait(0.7)  # past the time quick presses add up
+    press(key, modifiers)
+    landed(player)
+    assert player.zoomed_position() == pytest.approx(expected, abs=0.1)
+
+
+def test_quick_presses_add_up_before_the_seek_lands(player):
+    player.zoom(2)
+    landed(player)
+    for _ in range(3):
+        press(Qt.Key_Right, Qt.ShiftModifier)
+    landed(player)
+    assert player.zoomed_position() == pytest.approx(1.5, abs=0.1)
+
+
+def test_arrows_seek_the_whole_grid_together(player):
+    press(Qt.Key_Right)
+    landed(player)
+    press(Qt.Key_Right, Qt.ShiftModifier)
+    landed(player)
+    assert player.position() == pytest.approx(5.5, abs=0.1)
+    assert drift(player) < 0.05
+    press(Qt.Key_Left)
+    press(Qt.Key_Left)  # below 0: stops at the start
+    landed(player)
+    assert player.position() == pytest.approx(0.0, abs=0.1)
+
+
+def test_enlarging_a_tile_pauses_the_grid(player):
+    player.set_playing(True)
+    click(player.mosaic.tiles[5])
+    assert player.mosaic.zoomed == 5 and player.zoom_bar.isVisible()
+    assert player.mosaic.tiles[5].width() > player.mosaic.width() * 0.9
+    grid_time = player.position()
+    wait(1)
+    assert player.position() == grid_time  # the grid waits
+    assert player.zoomed_position() > 0.7  # the enlarged tile plays
+    press(Qt.Key_Escape)
+    assert player.mosaic.zoomed is None and not player.zoom_bar.isVisible()
+    landed(player)
+    assert drift(player) < 0.15
+
+
+def test_edge_buttons_open_the_neighbouring_parts(player):
+    mosaic = player.mosaic
+    player.zoom(5)
+    player.seek_zoomed(1.0)
+    landed(player)
+    wait(0.2)
+    assert mosaic.previous_button.isVisible() and not mosaic.next_button.isVisible()
+    player.seek_zoomed(player.chunk - 1.0)
+    landed(player)
+    wait(0.2)
+    assert mosaic.next_button.isVisible() and "Part 7" in mosaic.next_button.text()
+    click(mosaic.next_button)
+    landed(player)
+    assert mosaic.zoomed == 6 and player.zoomed_position() < 0.5
+    player.zoom(None)
+    player.zoom(0)
+    player.seek_zoomed(1.0)
+    landed(player)
+    wait(0.2)
+    assert not mosaic.previous_button.isVisible()  # no part before the first
+
+
+def test_the_end_of_an_enlarged_part_goes_on_in_the_next(player):
+    player.zoom(4)
+    player.set_playing(True)
+    player.seek_zoomed(player.chunk - 0.8)
+    wait_until(lambda: player.mosaic.zoomed == 5, 4, "still on part 5")
+    assert player.zoomed_position() < 1.5
+
+
+def test_after_the_last_part_comes_the_first(player):
+    player.zoom(player.parts - 1)
+    player.set_playing(True)
+    player.seek_zoomed(player.chunk - 0.8)
+    wait_until(lambda: player.mosaic.zoomed == 0, 5, "the last part didn't go back to the first")
+    assert player.zoomed_position() < 2.0
+
+
+def test_changing_the_grid_keeps_the_point_in_the_parts(player):
+    player.seek_all(5.0)  # halfway through each part
+    landed(player)
+    player.set_grid(3, 5)
+    landed(player)
+    assert (player.parts, player.mosaic.rows, player.mosaic.cols) == (15, 3, 5)
+    assert player.chunk == pytest.approx(160 / 15, abs=0.05)
+    assert player.position() == pytest.approx(player.chunk / 2, abs=0.2)
+    tile = player.mosaic.tiles[0]
+    assert tile.width() > tile.height()  # 5 columns in a wide window
+
+
+def test_the_grid_boxes_allow_only_25_tiles(player):
+    player.set_grid(3, 5)
+    assert player.rows_box.maximum() == 5 and player.cols_box.maximum() == 8
+
+
+def test_typing_in_a_grid_box(player):
+    player.cols_box.setFocus()
+    player.cols_box.lineEdit().selectAll()
+    type_text("5")  # a digit: typed, not the 5x5 shortcut
+    press(Qt.Key_Return)
+    wait(0.1)
+    assert (player.rows, player.cols) == (4, 5)
+    assert QApplication.focusWidget() is not player.cols_box  # keys are shortcuts again
+
+
+def test_number_keys_choose_square_grids(player):
+    press(Qt.Key_3)
+    assert (player.rows, player.cols) == (3, 3)
+    press(Qt.Key_5)
+    assert (player.rows, player.cols) == (5, 5)
+
+
+def test_hovering_the_paused_time_bar_shows_the_frame(player):
+    player.zoom(3)
+    landed(player)
+    slider = player.zoom_slider
+    hover(slider, QPoint(slider.value_x(7300), slider.height() // 2))
+    preview = player.preview
+    assert preview.isVisible()
+    assert preview.t == pytest.approx(37.3, abs=0.05)
+    assert preview.time.text().startswith("00:37.3 in the video")
+    wait_until(lambda: preview.image.pixmap() is not None and not preview.image.pixmap().isNull(), 5, "no frame")
+    player.set_playing(True)
+    wait(0.3)
+    assert not preview.isVisible()  # only while paused
+
+
+def test_full_screen_hides_the_menu_bar(player):
+    press(Qt.Key_F)
+    wait_until(player.isFullScreen, 3, "not full screen")
+    wait(0.2)
+    assert not player.menuBar().isVisible()
+    press(Qt.Key_Escape)
+    wait_until(lambda: not player.isFullScreen(), 3, "still full screen")
+    assert player.menuBar().isVisible()
+
+
+def test_alt_keys_are_left_to_the_menus(player):
+    press(Qt.Key_F, Qt.AltModifier)
+    wait(0.3)
+    assert not player.isFullScreen()
+    QApplication.activePopupWidget() and QApplication.activePopupWidget().close()
+
+
+def test_the_menus(player):
+    titles = [action.text() for action in player.menuBar().actions()]
+    assert titles == ["&File", "&View", "&Playback"]
+    view = [action.text() for action in player.view_menu.actions() if action.text()]
+    assert "Playlist\tL" in view
+    file = player.menuBar().actions()[0].menu()
+    assert any(action.text() == "Configuration…" for action in file.actions())
+
+
+def test_delete_removes_from_the_playlist_clicked_last(player, video, tmp_path):
+    import shutil
+
+    copy = str(tmp_path / "copy.mp4")
+    shutil.copy(video, copy)
+    player.add_videos([copy])
+    try:
+        assert player.playlist.count() == 2
+        item = player.playlist.item(1)
+        click(player.playlist.viewport(), player.playlist.visualItemRect(item).center())
+        assert player.last_list is player.playlist and item.isSelected()
+        press(Qt.Key_Delete)
+        assert player.playlist.count() == 1
+    finally:
+        while player.playlist.count() > 1:
+            player.playlist.takeItem(1)
