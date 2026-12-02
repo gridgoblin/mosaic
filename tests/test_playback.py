@@ -1,5 +1,6 @@
 import pytest
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from mosaic.testing import click, hover, landed, press, type_text, wait, wait_until
@@ -127,6 +128,29 @@ def test_changing_the_grid_keeps_the_point_in_the_parts(player):
     assert player.position() == pytest.approx(player.chunk / 2, abs=0.2)
     tile = player.mosaic.tiles[0]
     assert tile.width() > tile.height()  # 5 columns in a wide window
+
+
+def test_the_time_bar_has_one_segment_and_handle_per_part(player):
+    slider = player.slider
+    assert slider.segments == player.parts == 16
+    # The same spot in any segment is the same time in every part.
+    for segment in (0, 9, 15):
+        click(slider, QPoint(slider.value_x(3000, segment), slider.height() // 2))
+        landed(player)
+        assert player.position() == pytest.approx(3.0, abs=0.2)
+        assert slider.segment_at(slider.value_x(3000, segment)) == segment
+    # A drag stays in the segment it started in.
+    start = QPoint(slider.value_x(2000, 4), slider.height() // 2)
+    QTest.mousePress(slider, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(slider, QPoint(slider.value_x(8000, 4), start.y()))
+    QTest.mouseMove(slider, QPoint(slider.segment_rect(6).center().x(), start.y()))  # past its end
+    QTest.mouseRelease(slider, Qt.LeftButton, Qt.NoModifier, QPoint(slider.segment_rect(6).center().x(), start.y()))
+    landed(player)
+    assert slider.value() == slider.maximum()
+    assert player.position() == pytest.approx(player.chunk, abs=0.3)
+    player.set_grid(3, 5)
+    landed(player)
+    assert slider.segments == 15
 
 
 def test_the_grid_boxes_allow_only_25_tiles(player):

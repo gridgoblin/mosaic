@@ -133,6 +133,7 @@ class Player(QMainWindow):
         self.next_button = button(QStyle.SP_MediaSkipForward, "Next video (N)", self.play_next, style)
         self.slider = SeekSlider(Qt.Horizontal)
         self.slider.setFocusPolicy(Qt.NoFocus)
+        self.slider.set_segments(self.parts)
         self.slider.sliderMoved.connect(lambda ms: self.seek_all(ms / 1000, exact=False))
         self.slider.sliderReleased.connect(lambda: self.seek_all(self.slider.value() / 1000))
         self.time_label = QLabel()
@@ -551,6 +552,7 @@ class Player(QMainWindow):
         self.chunk = self.duration / self.parts
         self.offsets = [n * self.chunk for n in range(self.parts)]
         self.slider.setRange(0, int(self.chunk * 1000))
+        self.slider.set_segments(self.parts)  # one handle per part, split by black lines
         self.zoom_slider.setRange(0, int(self.chunk * 1000))
         t = fraction * self.chunk
         self.start_seeking(offset + t for offset in self.offsets)  # they start together

@@ -1,5 +1,7 @@
 # Changelog
 
+- The lower time bar is split into one segment per part, with black lines between them and a handle in each, so it shows where every tile is in the whole video.
+- README: an animated demo and screenshots (in `docs/`).
 - MIT license.
 ## 0.1.0 (unreleased)
 
