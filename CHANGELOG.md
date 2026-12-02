@@ -1,6 +1,6 @@
 # Changelog
 
-- The lower time bar is split into one segment per part, with black lines between them and a handle in each, so it shows where every tile is in the whole video.
+- Two time bars across the full width: the whole video, split into touching segments (one per part, with black lines between them and a handle in each), so it shows where every tile is; and below it one part, whose handle moves *n* times faster. The enlarged tile's bar also takes the full width, with its part and times above it.
 - README: an animated demo and screenshots (in `docs/`).
 - MIT license.
 ## 0.1.0 (unreleased)

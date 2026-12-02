@@ -143,14 +143,30 @@ def test_the_time_bar_has_one_segment_and_handle_per_part(player):
     start = QPoint(slider.value_x(2000, 4), slider.height() // 2)
     QTest.mousePress(slider, Qt.LeftButton, Qt.NoModifier, start)
     QTest.mouseMove(slider, QPoint(slider.value_x(8000, 4), start.y()))
-    QTest.mouseMove(slider, QPoint(slider.segment_rect(6).center().x(), start.y()))  # past its end
-    QTest.mouseRelease(slider, Qt.LeftButton, Qt.NoModifier, QPoint(slider.segment_rect(6).center().x(), start.y()))
+    QTest.mouseMove(slider, QPoint(slider.value_x(5000, 6), start.y()))  # past its end
+    QTest.mouseRelease(slider, Qt.LeftButton, Qt.NoModifier, QPoint(slider.value_x(5000, 6), start.y()))
     landed(player)
-    assert slider.value() == slider.maximum()
+    assert slider.value() == player.part_slider.value() == slider.maximum()
     assert player.position() == pytest.approx(player.chunk, abs=0.3)
+    # The segments touch, and the bar takes the window's width.
+    for segment in range(slider.segments - 1):
+        left, length = slider.track(segment)
+        assert left + length == slider.track(segment + 1)[0]
+    assert slider.width() >= player.centralWidget().width() - 20
     player.set_grid(3, 5)
     landed(player)
     assert slider.segments == 15
+
+
+def test_the_part_bar_seeks_within_one_part(player):
+    bar = player.part_slider
+    assert bar.segments == 1 and bar.width() == player.slider.width()
+    click(bar, QPoint(bar.value_x(6000), bar.height() // 2))
+    landed(player)
+    assert player.position() == pytest.approx(6.0, abs=0.2)
+    assert player.slider.value() == pytest.approx(6000, abs=200)  # the parts' handles follow
+    player.zoom(2)
+    assert not bar.isEnabled() and not player.slider.isEnabled()
 
 
 def test_the_grid_boxes_allow_only_25_tiles(player):

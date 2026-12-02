@@ -2,7 +2,7 @@
 
 
 from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtGui import QColor, QPen
+from PySide6.QtGui import QColor, QPen, QRegion
 from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
@@ -21,10 +21,10 @@ class SeekSlider(QSlider):
     """A slider that jumps to where it is clicked, instead of paging towards it, and
     tells which value the mouse is over.
 
-    With several segments (the grid's parts), it is drawn as that many small bars side
-    by side, split by black lines, each with its own handle at the same value: every
-    part of the video shows where its tile is. A click or drag in any segment sets the
-    value from where it is in that segment."""
+    With several segments (the grid's parts), its groove is split into that many
+    stretches touching each other, with a black line between them, and each has its
+    own handle at the same value: every part of the video shows where its tile is. A
+    click or drag in any segment sets the value from where it is in that segment."""
 
     hovered = Signal(int)  # the value under the mouse, or -1 when it leaves
 
@@ -42,30 +42,30 @@ class SeekSlider(QSlider):
             self.segments = segments
             self.update()
 
-    def segment_rect(self, segment):
-        """The part of the widget a segment takes."""
-        width = self.width()
-        left = round(segment * width / self.segments)
-        right = round((segment + 1) * width / self.segments)
-        return QRect(left, 0, right - left, self.height())
-
-    def segment_at(self, x):
-        return min(max(int(x * self.segments // max(self.width(), 1)), 0), self.segments - 1)
-
-    def style_option(self, segment=0):
+    def geometry_parts(self):
+        """The style option, the groove and the handle, as the style lays them out."""
         option = QStyleOptionSlider()
         self.initStyleOption(option)
-        if self.segments > 1:
-            option.rect = self.segment_rect(segment)
-        return option
-
-    def track(self, segment=0):
-        """The groove's left end and length, for the handle's centre."""
-        option = self.style_option(segment)
         style = self.style()
         groove = style.subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderGroove, self)
         handle = style.subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderHandle, self)
+        return option, groove, handle
+
+    def whole_track(self):
+        """The left end and length of the whole groove, for the handles' centres."""
+        _, groove, handle = self.geometry_parts()
         return groove.x() + handle.width() // 2, max(groove.width() - handle.width(), 1)
+
+    def track(self, segment=0):
+        """A segment's left end and length, for its handle's centre."""
+        left, length = self.whole_track()
+        start = left + round(segment * length / self.segments)
+        end = left + round((segment + 1) * length / self.segments)
+        return start, max(end - start, 1)
+
+    def segment_at(self, x):
+        left, length = self.whole_track()
+        return min(max(int((x - left) * self.segments // length), 0), self.segments - 1)
 
     def value_x(self, value, segment=0):
         """Where a value is along a segment's groove: under its handle's centre at that value."""
@@ -85,22 +85,41 @@ class SeekSlider(QSlider):
             super().paintEvent(event)
             return
         painter = QStylePainter(self)
+        option, groove, handle = self.geometry_parts()
+        position = self.sliderPosition()
+        # Each segment is filled from its start up to its handle: the groove is drawn
+        # empty, then full where filled.
+        filled = QRegion()
         for segment in range(self.segments):
-            option = self.style_option(segment)
-            option.subControls = QStyle.SC_SliderGroove | QStyle.SC_SliderHandle
-            if self.isSliderDown():
-                option.activeSubControls = QStyle.SC_SliderHandle
-                option.state |= QStyle.State_Sunken
-            painter.drawComplexControl(QStyle.CC_Slider, option)
-        groove = self.style().subControlRect(
-            QStyle.CC_Slider, self.style_option(0), QStyle.SC_SliderGroove, self
-        )
+            start = 0 if segment == 0 else self.track(segment)[0]
+            filled += QRect(start, 0, self.value_x(position, segment) - start, self.height())
+        for value, clip in (
+            (self.minimum(), QRegion(self.rect()).subtracted(filled)),
+            (self.maximum(), filled),
+        ):
+            groove_option = QStyleOptionSlider(option)
+            groove_option.subControls = QStyle.SC_SliderGroove
+            groove_option.sliderPosition = groove_option.sliderValue = value
+            painter.setClipRegion(clip)
+            painter.drawComplexControl(QStyle.CC_Slider, groove_option)
+        painter.setClipping(False)
         middle = groove.center().y()
         reach = max(groove.height() // 2 + 3, 5)
         painter.setPen(QPen(self.SEPARATOR, 2))
         for segment in range(1, self.segments):
-            x = self.segment_rect(segment).left()
+            x = self.track(segment)[0]
             painter.drawLine(x, middle - reach, x, middle + reach)
+        for segment in range(self.segments):
+            handle_option = QStyleOptionSlider(option)
+            handle_option.subControls = QStyle.SC_SliderHandle
+            # A rect as wide as the handle, so that the handle at the minimum fills it.
+            x = self.value_x(position, segment) - handle.width() // 2
+            handle_option.rect = QRect(x, option.rect.y(), handle.width(), option.rect.height())
+            handle_option.sliderPosition = handle_option.sliderValue = self.minimum()
+            if segment == self.dragged:
+                handle_option.activeSubControls = QStyle.SC_SliderHandle
+                handle_option.state |= QStyle.State_Sunken
+            painter.drawComplexControl(QStyle.CC_Slider, handle_option)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton:

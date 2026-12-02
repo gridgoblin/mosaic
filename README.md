@@ -4,7 +4,12 @@ Plays parts of a video at the same time, in a grid (4×4 by default), with one t
 
 ![16 parts of a 160 s video playing at once, seeking from the time bar, then switching to a 3×5 grid](docs/mosaic.webp)
 
-The lower time bar has one segment per part, split by black lines, each with its own handle: every handle stands at the same point of its part, so the bar shows where each tile is in the whole video. Clicking or dragging in any segment moves all of them.
+Two time bars run across the bottom of the window:
+
+- the **whole video**, split into one segment per part (the segments touch, with a black line between them), each with its own handle: every handle stands at the same point of its part, so the bar shows where each tile is in the whole video;
+- below it, **one part**: a single handle, which moves *n* times faster than the handles above.
+
+Clicking or dragging in either bar, or in any segment of the first, seeks every tile.
 
 | The grid, paused | An enlarged tile, hovering its own time bar |
 | --- | --- |
@@ -52,8 +57,8 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 | --- | --- |
 | A tile | Enlarges it over the grid and plays its sound; the other tiles pause. At the end of its part, the next part is enlarged from its start (after the last part, the first) |
 | The enlarged tile | Back to the grid, which goes on from where it was paused |
-| Lower time bar | Seeks every tile at once. It is split into one segment per part, each with its handle; a click or drag in any segment sets the same point in every part |
-| Upper time bar (shown with an enlarged tile) | Seeks the enlarged tile within its part; while paused, hovering it shows the frame at that point and its time to a tenth of a second |
+| Lower time bars | Seek every tile at once. The first is the whole video, split into one segment per part, each with its handle (a click or drag in any segment sets the same point in every part); the second is one part |
+| Upper time bar (shown with an enlarged tile, its part and times above it) | Seeks the enlarged tile within its part; while paused, hovering it shows the frame at that point and its time to a tenth of a second |
 | **Part *n* ▶** at the right of the enlarged tile, in the last seconds of its part | Enlarges the next part instead, from its start |
 | **◀ Part *n*** at the left, in the first seconds of the part | Enlarges the previous part instead, from its start |
 | Wheel over the video | Volume |
