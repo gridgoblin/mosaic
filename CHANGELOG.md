@@ -1,6 +1,7 @@
 # Changelog
 
 - MIT license.
+- Deleting files: Delete moves the selected videos to a Deleted list under the playlist (Delete or Restore there puts them back), and its red Delete button moves their files to the trash after asking. The list isn't remembered between sessions. The Remove button still only takes videos out of the playlist.
 ## 0.1.0 (unreleased)
 
 - First version: an installable package split into modules.

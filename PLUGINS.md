@@ -136,7 +136,7 @@ A folder is installed *editable*: change the code, quit and start mosaic again, 
 
 **Focus.** Give lists, tables, buttons and tabs `setFocusPolicy(Qt.NoFocus)`, and text fields `Qt.ClickFocus`. A widget with the default policy takes the keyboard focus, and then Space or the arrows go to it instead of the player. Keys typed in a text field reach `add_field_key_handler` handlers, not key handlers; Esc and Enter give the keys back to the player. A widget that must keep the focus when clicked (such as a list of suggestions that keeps the field typing) sets the Qt property `keepsTextFocus` to True.
 
-**Delete.** Delete goes to the list clicked last. If your plugin has a list where Delete removes items, check `context.last_clicked_list()` is that list in your key handler.
+**Delete.** Delete goes to the list clicked last (the player uses it in the playlist and its Deleted list). If your plugin has a list where Delete removes items, check `context.last_clicked_list()` is that list in your key handler.
 
 **Settings and data.** Small settings go in `context.settings("<your name>")`, a `QSettings` group in mosaic's settings file. Larger data goes in a file of your own under `$XDG_DATA_HOME/mosaic/` (`~/.local/share/...`); the tests point `XDG_DATA_HOME` and `XDG_CONFIG_HOME` to a temporary folder, so always build the path from them. Save in `shutdown()` and after important changes: mosaic ends its process at once after closing, and nothing runs later.
 
@@ -291,7 +291,7 @@ Run them with mosaic's virtualenv, where your plugin is installed, from your plu
 ```
 
 - The window opens in a hidden compositor that the fixtures start and stop: nothing on your screen, no sound, and settings and data in a temporary folder.
-- Fixtures: `video` (a 160 s test video), `player` (one window for the whole run, with every installed plugin, put back at the start of the video, 4×4, paused, before each test).
+- Fixtures: `video` (a 160 s test video), `player` (one window for the whole run, with every installed plugin, put back at the start of the video, 4×4, paused, with nothing in the Deleted list, before each test).
 - Helpers: `press`, `type_text`, `click`, `hover`, `enter` (the mouse over a tile), `landed` (waits until the tiles have finished seeking), `wait`, `wait_until`.
 - The window is shared by all tests: undo what a test changes, or reset it in your fixture.
 - Mark window tests `gui`: `pytest -m "not gui"` then runs only the fast ones. Keep logic that needs no window (parsing, a server's answers) in plain functions, testable without it.
