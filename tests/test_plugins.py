@@ -172,3 +172,24 @@ def test_plugins_import_only_from_mosaic_plugins():
     assert set(api.__all__) == {"API_VERSION", "Plugin", "PluginContext", "clock", "clock_precise", "oshash",
                                 "parse_clock"}  # fmt: skip
     assert api.clock_precise(api.parse_clock("1:23.4")) == "01:23.4"
+
+
+def test_plugins_add_and_play_videos(player, video, tmp_path):
+    import shutil
+
+    context = player.context
+    other = str(tmp_path / "other.mp4")
+    shutil.copy(video, other)
+    try:
+        context.add_videos([video, other])  # the one already there isn't added twice
+        assert [player.playlist.item(i).data(Qt.UserRole) for i in range(player.playlist.count())] == [video, other]
+        assert context.current_video() == video  # something was playing: it goes on
+        context.play_video(other)
+        wait_until(lambda: context.current_video() == other and not player.seeking, 30, "other didn't play")
+        context.play_video(video)
+        wait_until(lambda: context.current_video() == video and not player.seeking, 30, "video didn't play")
+        assert player.playlist.count() == 2
+    finally:
+        for i in reversed(range(player.playlist.count())):
+            if player.playlist.item(i).data(Qt.UserRole) == other:
+                player.playlist.takeItem(i)

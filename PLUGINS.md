@@ -209,6 +209,8 @@ context.add_settings_page("Bookmarks", lambda parent: Page(parent, self.settings
 | `toggle_play()` | Play / pause, as Space |
 | `seek_zoomed(seconds)` | Seeks the enlarged tile, in seconds into its part |
 | `go_to(seconds)` | Enlarges the part holding this time of the video, and seeks there |
+| `add_videos(paths)` | Adds videos to the end of the playlist, leaving out those already in it; plays the first one added if nothing plays |
+| `play_video(path)` | Plays this video now, adding it to the end of the playlist if it isn't in it |
 
 **The window**
 
@@ -217,7 +219,7 @@ context.add_settings_page("Bookmarks", lambda parent: Page(parent, self.settings
 | `window` | The main window, as the parent of dialogs and widgets only |
 | `zoom_slider` | The enlarged tile's time bar (a `QSlider`, milliseconds into its part), for its range and value |
 | `zoom_bar_x(ms, widget)` | Where that bar shows a time, as an x in the widget's coordinates: to draw things lined up with it |
-| `add_dock(dock, key_hint="")` | A `QDockWidget` on the right, and its entry in the View menu (`key_hint` is shown there). Give the dock an `objectName` |
+| `add_dock(dock, key_hint="")` | A `QDockWidget` on the right, and its entry in the View menu (`key_hint` is shown there). mosaic makes it closable and movable (left or right side, or tabbed with another panel) and remembers where it was, so give the dock a unique `objectName` |
 | `add_control_button(icon, tip, slot)` | A button at the right end of the bottom controls; `icon` is a `QStyle.StandardPixmap` |
 | `add_under_zoom_bar(widget)` | A widget under the enlarged tile's time bar, as wide as the bar |
 | `set_tile_caption(n, html)` | Rich text at the bottom left of tile *n*; `""` hides it |

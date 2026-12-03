@@ -52,6 +52,7 @@ SEEK_STEP = 5.0  # seconds, for the arrow keys
 
 
 FINE_STEP = 0.5  # seconds, for Shift and the arrow keys
+AT_EDGE = 0.1  # seconds: this close to a part's start (end), ← (→) goes on in the previous (next) part
 
 
 VOLUME_STEP = 5  # percent, for the up and down keys and the mouse wheel
@@ -227,10 +228,11 @@ class Player(QMainWindow):
         playlist_panel = QWidget()
         playlist_panel.setLayout(playlist_layout)
         self.playlist_dock = QDockWidget("Playlist", self)
+        self.playlist_dock.setObjectName("playlist")
         self.playlist_dock.setFocusPolicy(Qt.NoFocus)
         self.playlist_dock.setWidget(playlist_panel)
-        self.playlist_dock.setFeatures(QDockWidget.DockWidgetClosable)
-        self.addDockWidget(Qt.RightDockWidgetArea, self.playlist_dock)
+        self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks | QMainWindow.AllowNestedDocks)
+        self.place_dock(self.playlist_dock)
         self.playlist_dock.setVisible(len(videos) != 1)
         playlist_toggle = button(
             QStyle.SP_FileDialogListView, "Show / hide the playlist (L)", self.toggle_playlist, style
@@ -274,6 +276,7 @@ class Player(QMainWindow):
         self.context = PluginContext(self)
         disabled = config.disabled_plugins(self.settings)
         self.plugin_infos = loader.load(self.context, disabled, plugins)
+        self.restore_dock_layout()
         self.set_volume(self.volume, unmute=False)
         self.show_nothing()
 
@@ -332,8 +335,30 @@ class Player(QMainWindow):
 
     # Places for plugins (see PluginContext)
 
-    def add_plugin_dock(self, dock, key_hint=""):
+    def place_dock(self, dock):
+        """A panel on the right, which can be dragged by its title to the left or right
+        side, or onto another panel to share its place as tabs."""
+        dock.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
+        dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
+
+    def restore_dock_layout(self):
+        """Puts the panels back where they were last time: side, order, tabs, sizes.
+        Whether each one shows stays up to its owner (the playlist, each plugin)."""
+        layout = self.settings.value("dock_layout")
+        if not layout:
+            return
+        docks = self.findChildren(QDockWidget)
+        hidden = {dock: dock.isHidden() for dock in docks}
+        self.restoreState(layout)
+        for dock in docks:
+            dock.setHidden(hidden[dock])
+
+    def save_dock_layout(self):
+        self.settings.setValue("dock_layout", self.saveState())
+
+    def add_plugin_dock(self, dock, key_hint=""):
+        self.place_dock(dock)
         action = dock.toggleViewAction()
         action.setText(dock.windowTitle() + (f"\t{key_hint}" if key_hint else ""))
         self.view_menu.insertAction(self.dock_actions_end, action)
@@ -461,6 +486,16 @@ class Player(QMainWindow):
                 first = item
         if self.current is None and first is not None:
             self.open_item(first)
+
+    def play_path(self, path):
+        """Plays this video, adding it to the playlist first if it isn't in it."""
+        self.add_videos([path])
+        for i in range(self.playlist.count()):
+            item = self.playlist.item(i)
+            if item.data(Qt.UserRole) == path:
+                if item is not self.current:
+                    self.open_item(item)
+                return
 
     def choose_files(self):
         patterns = " ".join(f"*{ext}" for ext in sorted(VIDEO_EXTENSIONS))
@@ -783,6 +818,21 @@ class Player(QMainWindow):
             after = f"Part {n + 2}  ▶\nfrom {clock(self.offsets[n + 1])}"
         self.mosaic.show_edge_buttons(before, after)
 
+    def step_zoomed(self, at, step):
+        """An arrow on the enlarged tile, at `at` into its part: seeks by step. Already
+        at the start of the part (or its end), it goes on in the previous (or next) part,
+        as if the parts were one video."""
+        n = self.mosaic.zoomed
+        if step < 0 and at <= AT_EDGE and n > 0:
+            self.zoom(n - 1)
+            at += self.chunk
+        elif step > 0 and at >= self.chunk - AT_EDGE and n < self.parts - 1:
+            self.zoom(n + 1)
+            at -= self.chunk
+        target = min(max(at + step, 0.0), self.chunk)
+        self.seek_zoomed(target)
+        self.update_edge_buttons(target)
+
     def zoom_neighbour(self, step):
         """Enlarges the part after (or before) the zoomed one, from its start."""
         n = self.mosaic.zoomed
@@ -909,7 +959,7 @@ class Player(QMainWindow):
             if n is not None:
                 seek_n, seek_t, when = self.zoom_seek
                 recent = seek_n == n and time.monotonic() - when < 0.6
-                self.seek_zoomed((seek_t if recent else self.zoomed_position()) + step)
+                self.step_zoomed(seek_t if recent else self.zoomed_position(), step)
             elif self.seeking and self.seek_targets:
                 self.seek_all(self.seek_targets[0] - self.offsets[0] + step)
             else:
@@ -942,6 +992,7 @@ class Player(QMainWindow):
         self.settings.setValue("muted", self.muted)
         self.settings.setValue("last_folder", self.last_folder)
         self.settings.setValue("grid", f"{self.rows}x{self.cols}")
+        self.save_dock_layout()
         self.settings.sync()
         for info in self.plugin_infos:
             if info.plugin is not None:

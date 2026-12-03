@@ -112,6 +112,15 @@ class PluginContext(QObject):
         """Enlarges the part holding this time of the video, and seeks there."""
         self._player.go_to(seconds)
 
+    def add_videos(self, paths):
+        """Adds videos (paths) to the end of the playlist, leaving out those already in it,
+        and plays the first one added if nothing is playing."""
+        self._player.add_videos(list(paths))
+
+    def play_video(self, path):
+        """Plays this video now, adding it to the end of the playlist if it isn't in it."""
+        self._player.play_path(path)
+
     # The window
 
     def add_dock(self, dock, key_hint=""):

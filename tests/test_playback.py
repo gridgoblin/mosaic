@@ -51,6 +51,34 @@ def test_quick_presses_add_up_before_the_seek_lands(player):
     assert player.zoomed_position() == pytest.approx(1.5, abs=0.1)
 
 
+def test_arrows_go_on_in_the_neighbouring_parts(player):
+    """At the start of a part, ← goes on near the end of the one before; at the end of
+    a part, → goes on in the next. Not before the first part, nor after the last."""
+    player.zoom(3)
+    player.seek_zoomed(2.0)
+    landed(player)
+    wait(0.7)
+    press(Qt.Key_Left)  # 2 s → the start of part 4, not further
+    landed(player)
+    assert player.mosaic.zoomed == 3 and player.zoomed_position() == pytest.approx(0.0, abs=0.1)
+    press(Qt.Key_Left)  # quick: from where that seek went
+    landed(player)
+    assert player.mosaic.zoomed == 2
+    assert player.zoomed_position() == pytest.approx(player.chunk - 5.0, abs=0.1)
+    press(Qt.Key_Right)  # back to the end of part 3, then on into part 4
+    press(Qt.Key_Right, Qt.ShiftModifier)
+    landed(player)
+    assert player.mosaic.zoomed == 3 and player.zoomed_position() == pytest.approx(0.5, abs=0.1)
+    player.zoom(None)
+    player.zoom(0)
+    player.seek_zoomed(0.0)
+    landed(player)
+    wait(0.7)
+    press(Qt.Key_Left)
+    landed(player)
+    assert player.mosaic.zoomed == 0 and player.zoomed_position() == pytest.approx(0.0, abs=0.1)
+
+
 def test_arrows_seek_the_whole_grid_together(player):
     press(Qt.Key_Right)
     landed(player)

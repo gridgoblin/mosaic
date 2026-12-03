@@ -11,7 +11,7 @@ See **[RUNNING.md](RUNNING.md)**: install, run, plugins (none is installed by de
 Plugins are Python packages that register under the `mosaic.plugins` entry point group; mosaic starts every one installed in its virtualenv. Install, uninstall or turn them off in File > Configuration > Plugins.
 
 - **[mosaic-tagger](../mosaic-tagger)**, a separate repository: markers with a start, an end and tags.
-- **[mosaic-stash](../mosaic-stash)**, a separate repository: markers sent to and loaded from Stash (not written yet).
+- **[mosaic-stash](../mosaic-stash)**, a separate repository: find Stash scenes by performers and tags, and play them (sending markers to Stash comes later).
 
 **Writing a plugin:** see **[PLUGINS.md](PLUGINS.md)**: a complete example, the rules plugins follow, the plugin API, and how to test a plugin.
 
@@ -50,13 +50,14 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 | Playlist: double-click | Plays that video |
 | Playlist: drag | Reorders the videos |
 | Files or folders dropped on the window | Adds them to the playlist |
+| A panel's title (playlist, plugins' panels): drag | Moves the panel to the left or right side, or onto another panel to share its place as tabs. The layout is kept for next time |
 
 ### Keys
 
 | Key | Action |
 | --- | --- |
 | Space, or the media play key | Play / pause (only the enlarged tile, while one is enlarged) |
-| ← / → | Back / forward 5 seconds (only the enlarged tile, while one is enlarged) |
+| ← / → | Back / forward 5 seconds (only the enlarged tile, while one is enlarged). At the start of an enlarged part, ← goes on near the end of the previous part; at its end, → goes on in the next |
 | Shift+← / Shift+→ | Back / forward half a second, the same way |
 | ↑ / ↓ | Volume up / down |
 | M | Mute |

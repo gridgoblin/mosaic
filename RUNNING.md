@@ -8,7 +8,7 @@ How to install, run and test mosaic and its plugins. Keep this file up to date w
 ~/dev/
 ├── mosaic/                 this repository: the player, and the plugin API
 ├── mosaic-tagger/          mosaic-tagger, a separate repository: markers and tags
-└── mosaic-stash/           mosaic-stash, a separate repository (not written yet)
+└── mosaic-stash/           mosaic-stash, a separate repository: Stash scenes by performers and tags
 ```
 
 mosaic starts every plugin installed in its virtualenv. **None is installed by default**, not even the tagger: mosaic alone is a player.
@@ -37,7 +37,7 @@ Then the plugins, either from the window or with pip.
 
 ```sh
 .venv/bin/pip install -e ../mosaic-tagger     # the tagger
-.venv/bin/pip install -e ../mosaic-stash      # Stash (needs the tagger; not written yet)
+.venv/bin/pip install -e ../mosaic-stash      # Stash (needs the tagger; setup in its README)
 ```
 
 A folder is installed editable (`-e`), from the window too: code changes apply at the next start, without installing again. If a Python upgrade breaks the virtualenv, delete `.venv` and install again.
