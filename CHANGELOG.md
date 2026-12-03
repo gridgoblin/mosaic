@@ -3,6 +3,7 @@
 ## 0.1.0 (unreleased)
 
 - MIT license.
+- Deleting files: Delete moves the selected videos to a Deleted list under the playlist (Delete or Restore there puts them back), and its red Delete button moves their files to the trash after asking. The list isn't remembered between sessions. The Remove button still only takes videos out of the playlist.
 - ← at the start of an enlarged part goes on near the end of the previous part, and → at its end goes on in the next.
 - Panels (the playlist and plugins' docks) can be dragged by their title to the left or right side, or onto another panel to share its place as tabs. The layout is remembered.
 - Plugin API: `add_videos(paths)` and `play_video(path)`, for plugins that find videos (such as mosaic-stash).

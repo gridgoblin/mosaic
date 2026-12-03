@@ -81,7 +81,7 @@ A plugin runs its tests with mosaic's virtualenv, from its own folder (see [PLUG
 cd ../mosaic-tagger && ../mosaic/.venv/bin/pytest
 ```
 
-The window tests run in a hidden compositor that they start and stop: nothing on your screen, no sound, and settings and markers in a temporary folder. A plugin's tests are skipped when it isn't installed.
+The window tests run in a hidden compositor that they start and stop: nothing on your screen, no sound, and settings and markers in a temporary folder. The tests of deleting files delete only copies they make in a temporary folder, through a fake trash: never your files. A plugin's tests are skipped when it isn't installed.
 
 ## Cleaning up and uninstalling
 

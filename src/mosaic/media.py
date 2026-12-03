@@ -31,6 +31,30 @@ def probe_duration(path):
     return float(info["format"]["duration"])
 
 
+def move_to_trash(path):
+    """Moves a file to the system trash, where it can be recovered; False if it can't."""
+    from PySide6.QtCore import QFile
+
+    return QFile.moveToTrash(path)
+
+
+def file_size(path):
+    """A file's size in bytes, 0 if it can't be read."""
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def size_text(size):
+    """"812.0 KB", "1.4 GB": a size in bytes, for people."""
+    for unit in ("bytes", "KB", "MB", "GB", "TB"):
+        if size < 1000 or unit == "TB":
+            break
+        size /= 1000
+    return f"{size} {unit}" if unit == "bytes" else f"{size:.1f} {unit}"
+
+
 def clock(seconds):
     seconds = max(0, int(seconds))
     h, rest = divmod(seconds, 3600)

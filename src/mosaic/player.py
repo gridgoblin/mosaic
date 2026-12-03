@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QSlider,
     QSpinBox,
@@ -31,7 +32,16 @@ from PySide6.QtWidgets import (
 )
 
 from . import config
-from .media import VIDEO_EXTENSIONS, clock, clock_precise, expand, probe_duration
+from .media import (
+    VIDEO_EXTENSIONS,
+    clock,
+    clock_precise,
+    expand,
+    file_size,
+    move_to_trash,
+    probe_duration,
+    size_text,
+)
 from .plugins import installer, loader
 from .plugins.api import PluginContext
 from .thumbnails import Thumbnailer
@@ -78,6 +88,36 @@ EDGE_TIME = 10.0  # seconds near the end (start) of a part when the next (previo
 UNREADABLE = Qt.UserRole + 1  # playlist items ffprobe couldn't read
 
 
+LISTED_NAMES = 15  # file names listed in the confirmation before "and n more"
+
+
+def delete_message(paths):
+    """The question asked before moving files to the trash."""
+    count = len(paths)
+    names = [os.path.basename(path) for path in paths[:LISTED_NAMES]]
+    if count > LISTED_NAMES:
+        names.append(f"and {count - LISTED_NAMES} more")
+    size = size_text(sum(file_size(path) for path in paths))
+    what = "this file" if count == 1 else f"these {count} files"
+    return f"Move {what} ({size}) to the trash?\n\n" + "\n".join(names)
+
+
+def confirm_delete(parent, paths):
+    """Asks before moving files to the trash; No is the default. Tests replace it."""
+    box = QMessageBox(QMessageBox.Warning, "Delete files", delete_message(paths),
+                      QMessageBox.Yes | QMessageBox.No, parent)  # fmt: skip
+    box.setInformativeText("They can be recovered from the trash.")
+    box.setDefaultButton(QMessageBox.No)
+    box.button(QMessageBox.Yes).setText("Move to the trash")
+    return box.exec() == QMessageBox.Yes
+
+
+def report_not_deleted(parent, paths):
+    """Says which files couldn't be moved to the trash. Tests replace it."""
+    names = "\n".join(os.path.basename(path) for path in paths)
+    QMessageBox.warning(parent, "Delete files", f"These files couldn't be moved to the trash:\n\n{names}")
+
+
 class Player(QMainWindow):
     def __init__(self, videos, grid=None, plugins=None, mpv_options=None):
         """plugins: {name: plugin class} to start instead of the installed ones (tests).
@@ -114,6 +154,11 @@ class Player(QMainWindow):
         self.zoom_seek = (None, 0.0, 0.0)  # the zoomed tile's last seek: tile, time, when
         self.restart_command = None  # set by restart(): main() starts mosaic again
         self.last_list = None  # the list or table clicked last: what Delete acts on
+        # For each playlist item moved to the Deleted list, the items before and after
+        # it then: where Restore puts it back. {id(item): (item, before, after)}: items
+        # aren't hashable, and keeping the item keeps its id. Never forgotten, so that
+        # the chain from one item to the next holds while some of them are deleted.
+        self.neighbours = {}
 
         self.resize(1800, 960)
         self.setAcceptDrops(True)
@@ -213,7 +258,7 @@ class Player(QMainWindow):
         add_folder = QPushButton("Add folder…")
         add_folder.clicked.connect(self.choose_folder)
         remove = QPushButton("Remove")
-        remove.setToolTip("Remove the selected videos (Delete)")
+        remove.setToolTip("Remove the selected videos from the playlist (the files stay)")
         remove.clicked.connect(self.remove_selected)
         for b in (add_files, add_folder, remove):
             b.setFocusPolicy(Qt.NoFocus)
@@ -221,10 +266,46 @@ class Player(QMainWindow):
         playlist_buttons.addWidget(add_files)
         playlist_buttons.addWidget(add_folder)
         playlist_buttons.addWidget(remove)
+
+        # Videos waiting to be deleted: Delete in the playlist moves them here, and only
+        # the red Delete button moves their files to the trash, after asking.
+        self.deleted = QListWidget()
+        self.deleted.setFocusPolicy(Qt.NoFocus)
+        self.deleted.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.deleted_title = QLabel()
+        self.deleted_title.setToolTip(
+            "Videos waiting to be deleted: their files stay until the red Delete button.\n"
+            "Delete or Restore puts the selected ones back in the playlist."
+        )
+        restore = QPushButton("Restore")
+        restore.setToolTip("Put the selected videos back in the playlist (Delete)")
+        restore.clicked.connect(self.restore_selected)
+        self.delete_button = QPushButton("Delete")
+        self.delete_button.setToolTip("Move these files to the trash, after asking")
+        self.delete_button.setStyleSheet(
+            "QPushButton { background-color: #c62828; color: white; font-weight: bold; }"
+        )
+        self.delete_button.clicked.connect(self.delete_files)
+        for b in (restore, self.delete_button):
+            b.setFocusPolicy(Qt.NoFocus)
+        deleted_buttons = QHBoxLayout()
+        deleted_buttons.addWidget(restore)
+        deleted_buttons.addStretch(1)
+        deleted_buttons.addWidget(self.delete_button)
+        deleted_layout = QVBoxLayout()
+        deleted_layout.setContentsMargins(0, 8, 0, 0)
+        deleted_layout.addWidget(self.deleted_title)
+        deleted_layout.addWidget(self.deleted, 1)
+        deleted_layout.addLayout(deleted_buttons)
+        self.deleted_section = QWidget()
+        self.deleted_section.setLayout(deleted_layout)
+        self.show_deleted()
+
         playlist_layout = QVBoxLayout()
         playlist_layout.setContentsMargins(4, 4, 4, 4)
-        playlist_layout.addWidget(self.playlist, 1)
+        playlist_layout.addWidget(self.playlist, 2)
         playlist_layout.addLayout(playlist_buttons)
+        playlist_layout.addWidget(self.deleted_section, 1)
         playlist_panel = QWidget()
         playlist_panel.setLayout(playlist_layout)
         self.playlist_dock = QDockWidget("Playlist", self)
@@ -321,6 +402,7 @@ class Player(QMainWindow):
     def restart(self):
         """Closes the window (saving as on quitting), then main() starts mosaic again
         with the same playlist: how installed or uninstalled plugins take effect."""
+        self.restore(self.deleted_items())  # not deleted: back in the playlist
         videos = [self.playlist.item(i).data(Qt.UserRole) for i in range(self.playlist.count())]
         self.restart_command = installer.restart_command(videos)
         self.close()
@@ -529,11 +611,98 @@ class Player(QMainWindow):
             else:
                 self.show_nothing()
 
+    # The Deleted list
+
+    def in_playlist(self, item):
+        return item is not None and item.listWidget() is self.playlist
+
+    def deleted_items(self):
+        return [self.deleted.item(i) for i in range(self.deleted.count())]
+
+    def show_deleted(self):
+        """The Deleted section, hidden while it is empty."""
+        count = self.deleted.count()
+        self.deleted_title.setText(f"<b>Deleted ({count})</b>: kept until you click Delete")
+        self.deleted_section.setVisible(count > 0)
+
+    def move_to_deleted(self):
+        """Moves the videos selected in the playlist to the Deleted list. Their files
+        stay until the Delete button; the one playing goes on playing."""
+        selected = sorted(self.playlist.selectedItems(), key=self.playlist.row)
+        if not selected:
+            return
+        for item in selected:
+            row = self.playlist.row(item)
+            before = self.playlist.item(row - 1) if row > 0 else None
+            after = self.playlist.item(row + 1)
+            # A video moved earlier from right after this one comes after it again.
+            for waiting in self.deleted_items():
+                if self.neighbours.get(id(waiting), (None, None))[1] is item:
+                    after = waiting
+                    break
+            self.neighbours[id(item)] = (item, before, after)
+        for item in selected:
+            self.playlist.takeItem(self.playlist.row(item))
+            item.setSelected(False)
+            self.deleted.addItem(item)
+        self.show_deleted()
+
+    def restore_row(self, item):
+        """Where a video of the Deleted list goes back: before the video that came after
+        it, or the next one still in the playlist; at the end without one."""
+        seen = set()
+        follower = self.neighbours.get(id(item), (item, None, None))[2]
+        while follower is not None and not self.in_playlist(follower) and id(follower) not in seen:
+            seen.add(id(follower))
+            follower = self.neighbours.get(id(follower), (follower, None, None))[2]
+        return self.playlist.row(follower) if self.in_playlist(follower) else self.playlist.count()
+
+    def restore(self, items):
+        for item in items:
+            row = self.restore_row(item)
+            self.deleted.takeItem(self.deleted.row(item))
+            item.setSelected(False)
+            self.playlist.insertItem(row, item)
+        self.show_deleted()
+
+    def restore_selected(self):
+        self.restore(sorted(self.deleted.selectedItems(), key=self.deleted.row))
+
+    def delete_files(self):
+        """Moves the files of the Deleted list to the trash, after asking. Those that
+        can't be moved stay in the list. When the video playing goes, the next one plays."""
+        items = self.deleted_items()
+        if not items or not confirm_delete(self, [item.data(Qt.UserRole) for item in items]):
+            return
+        next_row = self.restore_row(self.current) if self.current in items else None
+        failed = []
+        for item in items:
+            if not move_to_trash(item.data(Qt.UserRole)):
+                failed.append(item.data(Qt.UserRole))
+                continue
+            self.deleted.takeItem(self.deleted.row(item))
+            if item is self.current:
+                self.current = None
+        self.show_deleted()
+        if next_row is not None and self.current is None:
+            if self.playlist.count():
+                self.open_item(self.playlist.item(min(next_row, self.playlist.count() - 1)))
+            else:
+                self.show_nothing()
+        if failed:
+            report_not_deleted(self, failed)
+
     def play_next(self, step=1):
         count = self.playlist.count()
         if count == 0:
             return
-        row = self.playlist.row(self.current) if self.current is not None else -step
+        if self.current is None:
+            row = -step
+        elif self.in_playlist(self.current):
+            row = self.playlist.row(self.current)
+        else:
+            # Waiting in the Deleted list: the next video is the one at its place.
+            row = self.restore_row(self.current) - (1 if step > 0 else 0)
         self.open_item(self.playlist.item((row + step) % count))
 
     def play_previous(self):
@@ -726,7 +895,7 @@ class Player(QMainWindow):
             self.preview.hide()
         t = self.position()
         if n is None and self.playing and not self.seeking and t >= self.chunk - 0.05:
-            if self.playlist.count() > 1:
+            if self.playlist.count() > (1 if self.in_playlist(self.current) else 0):
                 self.play_next()
                 return
             self.seek_all(0.0)  # loop: every tile goes back to the start of its part
@@ -977,7 +1146,9 @@ class Player(QMainWindow):
         elif key == Qt.Key_L:
             self.toggle_playlist()
         elif key == Qt.Key_Delete and self.last_list in (None, self.playlist):
-            self.remove_selected()
+            self.move_to_deleted()
+        elif key == Qt.Key_Delete and self.last_list is self.deleted:
+            self.restore_selected()
         elif key in PRESETS:
             self.set_grid(*PRESETS[key])
         elif key == Qt.Key_Q:

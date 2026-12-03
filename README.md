@@ -28,6 +28,10 @@ A folder adds the videos directly inside it, not those in its subfolders, sorted
 
 When the parts of a video end, the next video in the playlist starts, and after the last one, the first; a single video loops.
 
+### Deleting files
+
+Delete moves the videos selected in the playlist to a **Deleted** list under it, which shows how many wait there; nothing happens to their files yet, and a video playing goes on playing. To change your mind, select videos in the Deleted list and press Delete or **Restore**: they go back to their place in the playlist. The red **Delete** button asks first, listing the files and their total size (No is the default), then moves them to the system trash, where they can be recovered. A file that can't be moved stays in the list, and a message says which. If the video playing was deleted, the next one starts. The Deleted list isn't remembered between sessions: after quitting, its files are still there, untouched.
+
 ### Grid
 
 Rows × columns, with as many parts as cells, up to 25. Choose it with `--grid 3x5` (or `-g 3x5`), the **Grid** boxes at the bottom of the window, or the keys 3, 4 and 5 for a 3×3, 4×4 or 5×5 grid. The boxes allow only grids of 25 cells or fewer: with 3 rows, up to 8 columns. Changing the grid keeps the same point in the parts (halfway stays halfway), and the last grid used is remembered.
@@ -49,6 +53,9 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 | Wheel over the video | Volume |
 | Playlist: double-click | Plays that video |
 | Playlist: drag | Reorders the videos |
+| **Remove**, under the playlist | Removes the selected videos from the playlist; their files stay |
+| **Restore**, in the Deleted list | Puts the selected videos back in the playlist, where they were |
+| The red **Delete**, in the Deleted list | Moves every file of the list to the trash, after asking |
 | Files or folders dropped on the window | Adds them to the playlist |
 | A panel's title (playlist, plugins' panels): drag | Moves the panel to the left or right side, or onto another panel to share its place as tabs. The layout is kept for next time |
 
@@ -69,7 +76,7 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 | Ctrl+O | Add videos |
 | Ctrl+, | Configuration |
 | Alt+F, Alt+V, Alt+P | The File, View and Playback menus (hidden in full screen) |
-| Delete | Remove the videos selected in the playlist (plugins use it for their own lists: the list clicked last wins) |
+| Delete | Moves the videos selected in the playlist to the Deleted list; in the Deleted list, puts them back (plugins use it for their own lists: the list clicked last wins) |
 | Q | Quit |
 
 Only the enlarged tile is heard: in the grid, all tiles are muted. The volume and the last folder opened are remembered between sessions.

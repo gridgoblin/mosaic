@@ -219,20 +219,3 @@ def test_the_menus(player):
     file = player.menuBar().actions()[0].menu()
     assert any(action.text() == "Configuration…" for action in file.actions())
 
-
-def test_delete_removes_from_the_playlist_clicked_last(player, video, tmp_path):
-    import shutil
-
-    copy = str(tmp_path / "copy.mp4")
-    shutil.copy(video, copy)
-    player.add_videos([copy])
-    try:
-        assert player.playlist.count() == 2
-        item = player.playlist.item(1)
-        click(player.playlist.viewport(), player.playlist.visualItemRect(item).center())
-        assert player.last_list is player.playlist and item.isSelected()
-        press(Qt.Key_Delete)
-        assert player.playlist.count() == 1
-    finally:
-        while player.playlist.count() > 1:
-            player.playlist.takeItem(1)

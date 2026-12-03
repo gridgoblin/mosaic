@@ -133,7 +133,7 @@ def window(qapp, video):
 @pytest.fixture
 def player(window):
     """The window, back in a known state: the test video, 4x4, paused at 0, not
-    enlarged, no markers, nothing typed."""
+    enlarged, nothing in the Deleted list, no markers, nothing typed."""
     reset(window)
     return window
 
@@ -257,7 +257,8 @@ def landed(player, timeout=10.0):
 
 
 def reset(player):
-    """The window back to the test video, 4x4, paused at 0, not enlarged. Plugins' own
+    """The window back to the test video, 4x4, paused at 0, not enlarged, nothing in
+    the Deleted list (put back in the playlist). Plugins' own
     state is reset by their tests' fixtures."""
     global _window
     _window = player
@@ -270,6 +271,7 @@ def reset(player):
         player.zoom(None)
     if (player.rows, player.cols) != (4, 4):
         player.set_grid(4, 4)
+    player.restore(player.deleted_items())  # nothing waits to be deleted
     if player.current is None or player.current is not player.playlist.item(0):
         player.open_item(player.playlist.item(0))
     player.last_list = None
