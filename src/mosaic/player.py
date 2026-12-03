@@ -180,10 +180,19 @@ class Player(QMainWindow):
         )
         self.play_button = button(QStyle.SP_MediaPlay, "Play / pause (Space)", self.toggle_play, style)
         self.next_button = button(QStyle.SP_MediaSkipForward, "Next video (N)", self.play_next, style)
+        # Two time bars seek the grid: the whole video, one segment and handle per part,
+        # and below it a single part, whose handle goes n times faster.
         self.slider = SeekSlider(Qt.Horizontal)
-        self.slider.setFocusPolicy(Qt.NoFocus)
-        self.slider.sliderMoved.connect(lambda ms: self.seek_all(ms / 1000, exact=False))
-        self.slider.sliderReleased.connect(lambda: self.seek_all(self.slider.value() / 1000))
+        self.slider.set_segments(self.parts)
+        self.slider.setToolTip("The whole video: one segment per part, each with its tile's place")
+        self.part_slider = SeekSlider(Qt.Horizontal)
+        self.part_slider.setToolTip("One part")
+        self.grid_sliders = (self.slider, self.part_slider)
+        for slider, other in ((self.slider, self.part_slider), (self.part_slider, self.slider)):
+            slider.setFocusPolicy(Qt.NoFocus)
+            slider.sliderMoved.connect(other.setValue)  # the other follows a drag
+            slider.sliderMoved.connect(lambda ms: self.seek_all(ms / 1000, exact=False))
+            slider.sliderReleased.connect(lambda slider=slider: self.seek_all(slider.value() / 1000))
         self.time_label = QLabel()
         self.time_label.setMinimumWidth(260)
         self.time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -223,8 +232,7 @@ class Player(QMainWindow):
 
         # The zoomed tile's own time bar, shown only while a tile is zoomed.
         self.zoom_title = QLabel()
-        self.zoom_title.setFixedWidth(40)
-        self.zoom_title.setAlignment(Qt.AlignCenter)
+        self.zoom_title.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.zoom_slider = SeekSlider(Qt.Horizontal)
         self.zoom_slider.setFocusPolicy(Qt.NoFocus)
         self.zoom_slider.sliderMoved.connect(lambda ms: self.seek_zoomed(ms / 1000, exact=False))
@@ -241,9 +249,13 @@ class Player(QMainWindow):
         zoom_controls.setContentsMargins(0, 6, 0, 0)
         zoom_controls.setHorizontalSpacing(0)
         zoom_controls.setVerticalSpacing(0)
-        zoom_controls.addWidget(self.zoom_title, 0, 0)
-        zoom_controls.addWidget(self.zoom_slider, 0, 1)
-        zoom_controls.addWidget(self.zoom_time_label, 0, 2)
+        zoom_header = QHBoxLayout()  # above the bar, which takes the full width
+        zoom_header.setContentsMargins(0, 0, 0, 0)
+        zoom_header.addWidget(self.zoom_title)
+        zoom_header.addStretch(1)
+        zoom_header.addWidget(self.zoom_time_label)
+        zoom_controls.addLayout(zoom_header, 0, 0, 1, 3)
+        zoom_controls.addWidget(self.zoom_slider, 1, 1)
         zoom_controls.setColumnStretch(1, 1)
         self.zoom_controls = zoom_controls  # lined up with the bar below: align_zoom_bar
         self.zoom_bar = QWidget()
@@ -328,7 +340,7 @@ class Player(QMainWindow):
         controls.addWidget(self.previous_button)
         controls.addWidget(self.play_button)
         controls.addWidget(self.next_button)
-        controls.addWidget(self.slider, 1)
+        controls.addStretch(1)
         controls.addWidget(self.time_label)
         controls.addSpacing(12)
         controls.addWidget(QLabel("Grid"))
@@ -346,6 +358,12 @@ class Player(QMainWindow):
         layout.setSpacing(0)
         layout.addWidget(self.mosaic, 1)
         layout.addWidget(self.zoom_bar)
+        bars = QVBoxLayout()  # the grid's time bars, across the full width
+        bars.setContentsMargins(8, 6, 8, 0)
+        bars.setSpacing(2)
+        bars.addWidget(self.slider)
+        bars.addWidget(self.part_slider)
+        layout.addLayout(bars)
         layout.addLayout(controls)
         central = QWidget()
         central.setLayout(layout)
@@ -461,11 +479,10 @@ class Player(QMainWindow):
 
     def align_zoom_bar(self):
         """Lines the enlarged tile's time bar up with the grid's, below it."""
-        left = self.slider.x() - self.zoom_title.width()
-        right = self.slider.parentWidget().width() - self.time_label.geometry().right() - 1
+        left = self.slider.x()
+        right = self.slider.parentWidget().width() - self.slider.geometry().right() - 1
         if self.zoom_controls.contentsMargins().left() != left or self.zoom_controls.contentsMargins().right() != right:
             self.zoom_controls.setContentsMargins(max(left, 0), 6, max(right, 0), 0)
-        self.zoom_time_label.setFixedWidth(self.time_label.width())
 
     def start(self):
         self.timer.start(100)
@@ -758,7 +775,9 @@ class Player(QMainWindow):
         """Loads the current video into the tiles, each at fraction of its part."""
         self.chunk = self.duration / self.parts
         self.offsets = [n * self.chunk for n in range(self.parts)]
-        self.slider.setRange(0, int(self.chunk * 1000))
+        for slider in self.grid_sliders:
+            slider.setRange(0, int(self.chunk * 1000))
+        self.slider.set_segments(self.parts)  # one handle per part, split by black lines
         self.zoom_slider.setRange(0, int(self.chunk * 1000))
         t = fraction * self.chunk
         self.start_seeking(offset + t for offset in self.offsets)  # they start together
@@ -785,7 +804,8 @@ class Player(QMainWindow):
         self.chunk = 0.0
         self.seeking = False
         self.unzoom_without_seeking()
-        self.slider.setRange(0, 0)
+        for slider in self.grid_sliders:
+            slider.setRange(0, 0)
         self.time_label.setText("Add videos to the playlist")
         self.setWindowTitle("Mosaic")
         self.set_playing(False)
@@ -862,7 +882,7 @@ class Player(QMainWindow):
         """Starts the tiles again together, once every one has landed where it was sent.
         The seeks are sent without waiting, so a tile that hasn't started its seek yet
         reports its old time: that's why the time is compared with the target."""
-        if self.slider.isSliderDown():
+        if any(slider.isSliderDown() for slider in self.grid_sliders):
             return
         if time.monotonic() - self.seek_started < SEEK_TIMEOUT:
             waiting = False
@@ -911,8 +931,9 @@ class Player(QMainWindow):
                 return
             self.seek_all(0.0)  # loop: every tile goes back to the start of its part
             t = 0.0
-        if not self.slider.isSliderDown():
-            self.slider.setValue(int(t * 1000))
+        if not any(slider.isSliderDown() for slider in self.grid_sliders):
+            for slider in self.grid_sliders:
+                slider.setValue(int(t * 1000))
         if self.seeking and time.monotonic() - self.seek_started > 0.5:
             self.time_label.setText("Starting the tiles…")
             return
@@ -979,14 +1000,14 @@ class Player(QMainWindow):
             self.mosaic.zoomed = n
             self.mosaic.relayout()
         self.zoom_bar.setVisible(n is not None)
-        self.slider.setEnabled(n is None)
+        for slider in self.grid_sliders:
+            slider.setEnabled(n is None)
         self.apply_sound()
         if n is None:
             self.seek_all(self.grid_time)  # brings the zoomed tile back in step
             return
         self.align_zoom_bar()
-        self.zoom_title.setText(f"{n + 1}")
-        self.zoom_title.setToolTip(f"Part {n + 1}")
+        self.zoom_title.setText(f"Part {n + 1}")
         self.set_playing(self.playing)
 
     def update_edge_buttons(self, t):
@@ -1030,7 +1051,8 @@ class Player(QMainWindow):
         self.mosaic.zoomed = None
         self.mosaic.relayout()
         self.zoom_bar.hide()
-        self.slider.setEnabled(True)
+        for slider in self.grid_sliders:
+            slider.setEnabled(True)
         self.apply_sound()
 
     def tile_clicked(self, n):
