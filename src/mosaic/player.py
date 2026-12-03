@@ -148,7 +148,10 @@ class Player(QMainWindow):
         # plays the file without its video.
         self.pending_loads = {}
         self.seek_started = 0.0
-        self.grid_time = 0.0  # where the grid was paused when a tile was zoomed
+        # While a tile is enlarged, the others pause to save power, but the grid's time
+        # goes on while it plays: grid_time, as of grid_clock (time.monotonic()).
+        self.grid_time = 0.0
+        self.grid_clock = 0.0
         self.last_folder = self.settings.value("last_folder", os.getcwd())
         self.closing = False
         self.zoom_seek = (None, 0.0, 0.0)  # the zoomed tile's last seek: tile, time, when
@@ -258,7 +261,8 @@ class Player(QMainWindow):
         add_folder = QPushButton("Add folder…")
         add_folder.clicked.connect(self.choose_folder)
         remove = QPushButton("Remove")
-        remove.setToolTip("Remove the selected videos from the playlist (the files stay)")
+        remove.setToolTip("Remove the selected videos from the playlist; the files stay (Delete).\n"
+                          "Ctrl+Delete puts them in the Deleted list instead, to delete their files")
         remove.clicked.connect(self.remove_selected)
         for b in (add_files, add_folder, remove):
             b.setFocusPolicy(Qt.NoFocus)
@@ -267,7 +271,7 @@ class Player(QMainWindow):
         playlist_buttons.addWidget(add_folder)
         playlist_buttons.addWidget(remove)
 
-        # Videos waiting to be deleted: Delete in the playlist moves them here, and only
+        # Videos waiting to be deleted: Ctrl+Delete in the playlist moves them here, and only
         # the red Delete button moves their files to the trash, after asking.
         self.deleted = QListWidget()
         self.deleted.setFocusPolicy(Qt.NoFocus)
@@ -796,8 +800,13 @@ class Player(QMainWindow):
         self.add_videos(expand(paths))
 
     def position(self):
-        """The grid's time: how far into its own part the first tile is."""
+        """The grid's time: how far into its own part the first tile is. While a tile
+        is enlarged, where the grid would be had it gone on playing."""
         if self.mosaic.zoomed is not None:
+            now = time.monotonic()
+            if self.playing and self.chunk > 0:
+                self.grid_time = (self.grid_time + now - self.grid_clock) % self.chunk
+            self.grid_clock = now
             return self.grid_time
         pos = self.times[0]
         return 0.0 if pos is None else pos - self.offsets[0]
@@ -809,6 +818,8 @@ class Player(QMainWindow):
 
     def set_playing(self, playing):
         """Plays or pauses the grid, or only the zoomed tile while one is zoomed."""
+        if self.mosaic.zoomed is not None:
+            self.position()  # the grid's time up to now, before it stops or starts
         self.playing = playing
         zoomed = self.mosaic.zoomed
         for n, player in enumerate(self.active):
@@ -905,8 +916,7 @@ class Player(QMainWindow):
         if self.seeking and time.monotonic() - self.seek_started > 0.5:
             self.time_label.setText("Starting the tiles…")
             return
-        paused = "grid paused    " if n is not None else ""
-        self.time_label.setText(f"{paused}{clock(t)} / {clock(self.chunk)}")
+        self.time_label.setText(f"{clock(t)} / {clock(self.chunk)}")
 
     def correct_drift(self):
         """Keeps every tile at the first tile's time, offset by its part's start."""
@@ -956,14 +966,18 @@ class Player(QMainWindow):
 
     def zoom(self, n):
         """Zooms tile n, pausing the others, or goes back to the grid when n is None:
-        the grid then goes on from where it was paused."""
+        the tile shrinks to its place, and the grid goes on from its own time, which
+        kept going while the zoomed tile played."""
         old = self.mosaic.zoomed
         if n == old or self.current is None:
             return
-        if old is None:
-            self.grid_time = self.position()
-        self.mosaic.zoomed = n
-        self.mosaic.relayout()
+        self.grid_time = self.position()  # from the grid, or the grid's clock while zoomed
+        self.grid_clock = time.monotonic()
+        if n is None:
+            self.mosaic.unzoom()
+        else:
+            self.mosaic.zoomed = n
+            self.mosaic.relayout()
         self.zoom_bar.setVisible(n is not None)
         self.slider.setEnabled(n is None)
         self.apply_sound()
@@ -1146,7 +1160,10 @@ class Player(QMainWindow):
         elif key == Qt.Key_L:
             self.toggle_playlist()
         elif key == Qt.Key_Delete and self.last_list in (None, self.playlist):
-            self.move_to_deleted()
+            if modifiers & Qt.ControlModifier:
+                self.move_to_deleted()  # files to delete later, with the red button
+            else:
+                self.remove_selected()  # out of the playlist only
         elif key == Qt.Key_Delete and self.last_list is self.deleted:
             self.restore_selected()
         elif key in PRESETS:

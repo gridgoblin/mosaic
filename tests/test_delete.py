@@ -65,7 +65,7 @@ def test_delete_moves_the_selected_videos_to_the_deleted_list(player, copies):
     assert player.deleted_section.isHidden()
     select(player.playlist, "a.mp4", "c.mp4")
     assert player.last_list is player.playlist
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     assert names(player.playlist) == ["test.mp4", "b.mp4"]
     assert names(player.deleted) == ["a.mp4", "c.mp4"]
     assert not player.deleted_section.isHidden() and "(2)" in player.deleted_title.text()
@@ -74,9 +74,19 @@ def test_delete_moves_the_selected_videos_to_the_deleted_list(player, copies):
 
 
 @pytest.mark.gui
+def test_delete_alone_only_takes_videos_out_of_the_playlist(player, copies):
+    paths, trash = copies
+    select(player.playlist, "b.mp4")
+    press(Qt.Key_Delete)
+    assert names(player.playlist) == ["test.mp4", "a.mp4", "c.mp4"]
+    assert player.deleted.count() == 0 and player.deleted_section.isHidden()
+    assert os.path.exists(paths[1]) and not trash["asked"]
+
+
+@pytest.mark.gui
 def test_restoring_puts_the_videos_back_where_they_were(player, copies):
     select(player.playlist, "a.mp4", "c.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     select(player.deleted, "a.mp4", "c.mp4")
     press(Qt.Key_Delete)  # the Deleted list was clicked last: Delete restores
     assert names(player.playlist) == ["test.mp4", "a.mp4", "b.mp4", "c.mp4"]
@@ -85,13 +95,13 @@ def test_restoring_puts_the_videos_back_where_they_were(player, copies):
     # Moved one at a time, restored with the button, in any order.
     for name in ("a.mp4", "c.mp4", "b.mp4"):
         select(player.playlist, name)
-        press(Qt.Key_Delete)
+        press(Qt.Key_Delete, Qt.ControlModifier)
     assert names(player.playlist) == ["test.mp4"]
     select(player.deleted, "c.mp4", "a.mp4")
     player.restore_selected()  # what the Restore button does
     assert names(player.playlist) == ["test.mp4", "a.mp4", "c.mp4"]
     select(player.deleted, "b.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     assert names(player.playlist) == ["test.mp4", "a.mp4", "b.mp4", "c.mp4"]
 
 
@@ -99,7 +109,7 @@ def test_restoring_puts_the_videos_back_where_they_were(player, copies):
 def test_cancelling_the_confirmation_deletes_nothing(player, copies):
     paths, trash = copies
     select(player.playlist, "a.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     trash["answer"] = False
     click(player.delete_button)
     assert trash["asked"] == [[paths[0]]]
@@ -111,7 +121,7 @@ def test_cancelling_the_confirmation_deletes_nothing(player, copies):
 def test_confirming_moves_the_files_to_the_trash(player, copies):
     paths, trash = copies
     select(player.playlist, "a.mp4", "b.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     click(player.delete_button)
     assert trash["asked"] == [paths[:2]]
     assert trash["moved"] == paths[:2]
@@ -126,7 +136,7 @@ def test_a_file_that_cant_be_deleted_stays_in_the_list(player, copies):
     paths, trash = copies
     trash["fail"].add(paths[1])
     select(player.playlist, "a.mp4", "b.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     click(player.delete_button)
     assert trash["moved"] == [paths[0]]
     assert trash["reported"] == [[paths[1]]]
@@ -141,7 +151,7 @@ def test_the_video_playing_plays_on_until_deleted_then_the_next_one(player, copi
     landed(player)
     playing = player.current
     select(player.playlist, "a.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     assert player.current is playing and player.chunk > 0  # not skipped
     click(player.delete_button)
     assert trash["moved"] == [paths[0]]
@@ -153,7 +163,7 @@ def test_the_video_playing_plays_on_until_deleted_then_the_next_one(player, copi
 def test_next_after_a_video_waiting_to_be_deleted(player, copies):
     player.open_item(player.playlist.item(2))  # b.mp4
     select(player.playlist, "b.mp4")
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     press(Qt.Key_N)
     assert player.current.text() == "c.mp4"
     player.open_item(player.deleted.item(0))  # b.mp4 again, still waiting
@@ -169,7 +179,7 @@ def test_deleting_every_video_shows_the_empty_window(player, copies):
     for row in range(player.playlist.count()):
         player.playlist.item(row).setSelected(True)
     player.last_list = player.playlist
-    press(Qt.Key_Delete)
+    press(Qt.Key_Delete, Qt.ControlModifier)
     assert player.playlist.count() == 0 and player.current.text() == "a.mp4"
     click(player.delete_button)
     # The test video isn't the test's to delete: the fake trash refuses it.

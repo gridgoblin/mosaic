@@ -30,7 +30,7 @@ When the parts of a video end, the next video in the playlist starts, and after 
 
 ### Deleting files
 
-Delete moves the videos selected in the playlist to a **Deleted** list under it, which shows how many wait there; nothing happens to their files yet, and a video playing goes on playing. To change your mind, select videos in the Deleted list and press Delete or **Restore**: they go back to their place in the playlist. The red **Delete** button asks first, listing the files and their total size (No is the default), then moves them to the system trash, where they can be recovered. A file that can't be moved stays in the list, and a message says which. If the video playing was deleted, the next one starts. The Deleted list isn't remembered between sessions: after quitting, its files are still there, untouched.
+Delete takes the videos selected in the playlist out of it, and nothing else. **Ctrl+Delete** moves them to a **Deleted** list under it instead, which shows how many wait there; nothing happens to their files yet, and a video playing goes on playing. To change your mind, select videos in the Deleted list and press Delete or **Restore**: they go back to their place in the playlist. The red **Delete** button asks first, listing the files and their total size (No is the default), then moves them to the system trash, where they can be recovered. A file that can't be moved stays in the list, and a message says which. If the video playing was deleted, the next one starts. The Deleted list isn't remembered between sessions: after quitting, its files are still there, untouched.
 
 ### Grid
 
@@ -44,8 +44,8 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 
 | Where | Action |
 | --- | --- |
-| A tile | Enlarges it over the grid and plays its sound; the other tiles pause. At the end of its part, the next part is enlarged from its start (after the last part, the first) |
-| The enlarged tile | Back to the grid, which goes on from where it was paused |
+| A tile | Enlarges it over the grid and plays its sound. The other tiles pause to save power, but the grid's time goes on: the lower time bar keeps moving while the enlarged tile plays. At the end of its part, the next part is enlarged from its start (after the last part, the first) |
+| The enlarged tile | Back to the grid: the tile shrinks to its place in half a second (the place of the part shown last, if you moved to another part), and the tiles go on from the grid's time |
 | Lower time bar | Seeks every tile at once |
 | Upper time bar (shown with an enlarged tile) | Seeks the enlarged tile within its part; while paused, hovering it shows the frame at that point and its time to a tenth of a second |
 | **Part *n* ▶** at the right of the enlarged tile, in the last seconds of its part | Enlarges the next part instead, from its start |
@@ -76,7 +76,8 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 | Ctrl+O | Add videos |
 | Ctrl+, | Configuration |
 | Alt+F, Alt+V, Alt+P | The File, View and Playback menus (hidden in full screen) |
-| Delete | Moves the videos selected in the playlist to the Deleted list; in the Deleted list, puts them back (plugins use it for their own lists: the list clicked last wins) |
+| Delete | Takes the videos selected in the playlist out of it (the files stay); in the Deleted list, puts them back (plugins use it for their own lists: the list clicked last wins) |
+| Ctrl+Delete | Moves the videos selected in the playlist to the Deleted list, whose red **Delete** button moves their files to the trash |
 | Q | Quit |
 
 Only the enlarged tile is heard: in the grid, all tiles are muted. The volume and the last folder opened are remembered between sessions.

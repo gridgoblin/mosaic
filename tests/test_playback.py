@@ -92,19 +92,44 @@ def test_arrows_seek_the_whole_grid_together(player):
     assert player.position() == pytest.approx(0.0, abs=0.1)
 
 
-def test_enlarging_a_tile_pauses_the_grid(player):
+def test_enlarging_a_tile_pauses_the_others_but_not_the_grids_time(player):
     player.set_playing(True)
     click(player.mosaic.tiles[5])
     assert player.mosaic.zoomed == 5 and player.zoom_bar.isVisible()
     assert player.mosaic.tiles[5].width() > player.mosaic.width() * 0.9
     grid_time = player.position()
+    other = player.times[2]
     wait(1)
-    assert player.position() == grid_time  # the grid waits
+    assert player.times[2] == pytest.approx(other, abs=0.05)  # the other tiles wait...
+    assert player.position() == pytest.approx(grid_time + 1, abs=0.3)  # ...the grid's time goes on
+    assert player.slider.value() == pytest.approx(player.position() * 1000, abs=300)
     assert player.zoomed_position() > 0.7  # the enlarged tile plays
+    player.set_playing(False)
+    paused_at = player.position()
+    wait(0.5)
+    assert player.position() == pytest.approx(paused_at, abs=0.02)  # paused: it waits
     press(Qt.Key_Escape)
     assert player.mosaic.zoomed is None and not player.zoom_bar.isVisible()
     landed(player)
+    assert player.position() == pytest.approx(paused_at, abs=0.15)  # the tiles went there
     assert drift(player) < 0.15
+
+
+def test_the_enlarged_tile_shrinks_back_to_its_place(player):
+    mosaic = player.mosaic
+    player.zoom(5)
+    player.zoom_neighbour(2)  # now on part 8 (tile 7)
+    place = mosaic.tiles[6].geometry()  # tile 7's neighbour, on the same row of the grid
+    big = mosaic.tiles[7].geometry()
+    press(Qt.Key_Escape)
+    wait(0.25)
+    middle = mosaic.tiles[7].geometry()
+    assert place.width() < middle.width() < big.width()  # on its way
+    wait(0.4)
+    end, place = mosaic.tiles[7].geometry(), mosaic.tiles[6].geometry()
+    assert abs(end.width() - place.width()) <= 1 and end.top() == place.top()
+    assert abs(end.left() - place.right()) <= 4  # tile 8 back at its place, not tile 6
+    landed(player)
 
 
 def test_edge_buttons_open_the_neighbouring_parts(player):

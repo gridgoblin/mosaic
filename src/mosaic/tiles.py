@@ -4,7 +4,7 @@ import math
 import re
 
 from mpv import MpvGlGetProcAddressFn, MpvRenderContext
-from PySide6.QtCore import QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QOpenGLContext
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
@@ -18,6 +18,7 @@ MAX_PARTS = 25
 
 
 GAP = 2  # pixels between tiles
+UNZOOM_MS = 500  # the enlarged tile going back to its place in the grid
 
 
 ZOOM_MARGIN = 0.03  # share of each side left around a zoomed tile
@@ -138,6 +139,7 @@ class Mosaic(QWidget):
         self.parts = 0  # rows x cols; the tiles beyond are hidden, kept to be reused
         self.zoomed = None
         self.hovered = None  # the tile under the mouse
+        self.shrinking = None  # the animation of a tile going back to its place
         # Over the zoomed tile's edges, near the end or the start of its part: they
         # enlarge the next or previous part instead, from its start.
         self.next_button = QPushButton(self)
@@ -190,6 +192,30 @@ class Mosaic(QWidget):
                 QTimer.singleShot(30, self.reveal_next)
                 return
 
+    def unzoom(self):
+        """Back to the grid: the enlarged tile shrinks to its place, so the eye follows
+        it there."""
+        n = self.zoomed
+        if n is None:
+            return
+        tile = self.tiles[n]
+        start = tile.geometry()
+        self.zoomed = None
+        self.relayout()
+        end = tile.geometry()
+        tile.setGeometry(start)
+        tile.raise_()
+        tile.caption.hide()
+        if self.shrinking is not None:
+            self.shrinking.stop()
+        self.shrinking = animation = QPropertyAnimation(tile, b"geometry", self)
+        animation.setDuration(UNZOOM_MS)
+        animation.setStartValue(start)
+        animation.setEndValue(end)
+        animation.setEasingCurve(QEasingCurve.InOutCubic)
+        animation.finished.connect(lambda: self.place_caption(tile))
+        animation.start()
+
     def relayout(self):
         w, h = self.width(), self.height()
         rows, cols = self.rows, self.cols
@@ -209,6 +235,17 @@ class Mosaic(QWidget):
         else:
             self.next_button.hide()
             self.previous_button.hide()
+        shrinking = self.shrinking
+        if shrinking is not None and shrinking.state() == QPropertyAnimation.Running:
+            if self.zoomed is None:
+                # Resized while a tile shrinks (the zoom bar going away): it goes on, to
+                # its new place.
+                tile = shrinking.targetObject()
+                shrinking.setEndValue(tile.geometry())
+                tile.setGeometry(shrinking.currentValue())
+                tile.raise_()
+            else:
+                shrinking.stop()
         for tile in self.tiles:
             self.place_caption(tile)
 
