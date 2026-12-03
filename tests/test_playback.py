@@ -3,6 +3,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from mosaic.media import clock
 from mosaic.testing import click, hover, landed, press, type_text, wait, wait_until
 
 pytestmark = pytest.mark.gui
@@ -97,6 +98,7 @@ def test_enlarging_a_tile_pauses_the_others_but_not_the_grids_time(player):
     player.set_playing(True)
     click(player.mosaic.tiles[5])
     assert player.mosaic.zoomed == 5 and player.zoom_bar.isVisible()
+    wait(0.6)  # it grows from its place
     assert player.mosaic.tiles[5].width() > player.mosaic.width() * 0.9
     grid_time = player.position()
     other = player.times[2]
@@ -116,9 +118,14 @@ def test_enlarging_a_tile_pauses_the_others_but_not_the_grids_time(player):
     assert drift(player) < 0.15
 
 
-def test_the_enlarged_tile_shrinks_back_to_its_place(player):
+def test_a_tile_grows_from_its_place_and_shrinks_back_to_it(player):
     mosaic = player.mosaic
+    small = mosaic.tiles[5].geometry()
     player.zoom(5)
+    wait(0.25)
+    assert small.width() < mosaic.tiles[5].width() < mosaic.width() * 0.9  # growing
+    wait(0.4)
+    assert mosaic.tiles[5].width() > mosaic.width() * 0.9
     player.zoom_neighbour(2)  # now on part 8 (tile 7)
     place = mosaic.tiles[6].geometry()  # tile 7's neighbour, on the same row of the grid
     big = mosaic.tiles[7].geometry()
@@ -284,3 +291,18 @@ def test_the_menus(player):
     file = player.menuBar().actions()[0].menu()
     assert any(action.text() == "Configuration…" for action in file.actions())
 
+
+
+def test_each_tile_shows_its_time_at_its_top_right(player):
+    player.seek_all(4.0)
+    landed(player)
+    wait(0.3)
+    mosaic = player.mosaic
+    for n in (0, 6):
+        tile, label = mosaic.tiles[n], mosaic.tiles[n].clock
+        assert label.isVisible() and label.text() == clock(n * player.chunk + 4.0)
+        assert label.geometry().right() <= tile.geometry().right()
+        assert label.y() < tile.y() + 10  # at the top: the bottom left is for captions
+    player.zoom(6)
+    wait(0.7)
+    assert mosaic.tiles[6].clock.isVisible() and not mosaic.tiles[0].clock.isVisible()

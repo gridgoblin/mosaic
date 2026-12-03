@@ -39,7 +39,11 @@ Plugins are Python packages that register under the `mosaic.plugins` entry point
 .venv/bin/mosaic --grid 3x5 video.mkv          # 15 parts: 3 rows of 5
 ```
 
+Each tile shows its time in the video at its top right.
+
 A folder adds the videos directly inside it, not those in its subfolders, sorted by name ("Episode 2" before "Episode 10"). Files that aren't videos are skipped.
+
+With several videos (or a folder), the first one opens paused, so you can look through the playlist first; a single video plays at once. The same goes for videos added to an empty window.
 
 When the parts of a video end, the next video in the playlist starts, and after the last one, the first; a single video loops.
 
@@ -59,7 +63,7 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 
 | Where | Action |
 | --- | --- |
-| A tile | Enlarges it over the grid and plays its sound. The other tiles pause to save power, but the grid's time goes on: the lower time bars keep moving while the enlarged tile plays. At the end of its part, the next part is enlarged from its start (after the last part, the first) |
+| A tile | Enlarges it over the grid (it grows from its place in half a second) and plays its sound. The other tiles pause to save power, but the grid's time goes on: the lower time bars keep moving while the enlarged tile plays. At the end of its part, the next part is enlarged from its start (after the last part, the first) |
 | The enlarged tile | Back to the grid: the tile shrinks to its place in half a second (the place of the part shown last, if you moved to another part), and the tiles go on from the grid's time |
 | Lower time bars | Seek every tile at once. The first is the whole video, split into one segment per part, each with its handle (a click or drag in any segment sets the same point in every part); the second is one part |
 | Upper time bar (shown with an enlarged tile, its part and times above it) | Seeks the enlarged tile within its part; while paused, hovering it shows the frame at that point and its time to a tenth of a second |
@@ -85,7 +89,7 @@ Each tile decodes on the graphics card, which takes a few hundred MB of video me
 | M | Mute |
 | Esc | Back to the grid, or out of full screen |
 | F or F11 | Full screen |
-| N / P, or the media next and previous keys | Next / previous video |
+| N / P, or the media next and previous keys | Next / previous video (paused if the video was paused) |
 | 3 / 4 / 5 | 3×3, 4×4 or 5×5 grid |
 | L | Show or hide the playlist |
 | Ctrl+O | Add videos |

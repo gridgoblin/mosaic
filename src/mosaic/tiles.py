@@ -18,7 +18,7 @@ MAX_PARTS = 25
 
 
 GAP = 2  # pixels between tiles
-UNZOOM_MS = 500  # the enlarged tile going back to its place in the grid
+ZOOM_MS = 500  # a tile growing from its place in the grid to enlarged, or shrinking back
 
 
 ZOOM_MARGIN = 0.03  # share of each side left around a zoomed tile
@@ -77,6 +77,14 @@ class Tile(QOpenGLWidget):
             "font-size: 11px;"
         )
         self.caption.hide()
+        # Its time in the video, at its top right.
+        self.clock = QLabel(parent)
+        self.clock.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.clock.setStyleSheet(
+            "background: rgba(0, 0, 0, 150); color: #ddd; border-radius: 3px; padding: 1px 5px;"
+            "font-size: 11px;"
+        )
+        self.clock.hide()
         self.frame.connect(self.update)
 
     def initializeGL(self):
@@ -139,7 +147,7 @@ class Mosaic(QWidget):
         self.parts = 0  # rows x cols; the tiles beyond are hidden, kept to be reused
         self.zoomed = None
         self.hovered = None  # the tile under the mouse
-        self.shrinking = None  # the animation of a tile going back to its place
+        self.moving = None  # the animation of a tile growing or shrinking
         # Over the zoomed tile's edges, near the end or the start of its part: they
         # enlarge the next or previous part instead, from its start.
         self.next_button = QPushButton(self)
@@ -192,29 +200,36 @@ class Mosaic(QWidget):
                 QTimer.singleShot(30, self.reveal_next)
                 return
 
-    def unzoom(self):
-        """Back to the grid: the enlarged tile shrinks to its place, so the eye follows
-        it there."""
-        n = self.zoomed
-        if n is None:
-            return
-        tile = self.tiles[n]
+    def zoom_animated(self, n):
+        """Enlarges tile n, or goes back to the grid when n is None, with the tile
+        growing from its place in the grid (or shrinking back to it), so the eye
+        follows it."""
+        tile = self.tiles[n if n is not None else self.zoomed]
+        if self.moving is not None:
+            self.moving.stop()  # an earlier one: its tile goes straight to its place
+            self.moving = None
         start = tile.geometry()
-        self.zoomed = None
+        self.zoomed = n
         self.relayout()
         end = tile.geometry()
         tile.setGeometry(start)
         tile.raise_()
         tile.caption.hide()
-        if self.shrinking is not None:
-            self.shrinking.stop()
-        self.shrinking = animation = QPropertyAnimation(tile, b"geometry", self)
-        animation.setDuration(UNZOOM_MS)
+        self.moving = animation = QPropertyAnimation(tile, b"geometry", self)
+        animation.setDuration(ZOOM_MS)
         animation.setStartValue(start)
         animation.setEndValue(end)
         animation.setEasingCurve(QEasingCurve.InOutCubic)
-        animation.finished.connect(lambda: self.place_caption(tile))
+        animation.finished.connect(lambda: self.animation_done(tile))
         animation.start()
+
+    def animation_done(self, tile):
+        self.place_caption(tile)
+        self.place_edge_buttons()
+
+    def animating(self, tile):
+        moving = self.moving
+        return moving is not None and moving.state() == QPropertyAnimation.Running and moving.targetObject() is tile
 
     def relayout(self):
         w, h = self.width(), self.height()
@@ -235,19 +250,25 @@ class Mosaic(QWidget):
         else:
             self.next_button.hide()
             self.previous_button.hide()
-        shrinking = self.shrinking
-        if shrinking is not None and shrinking.state() == QPropertyAnimation.Running:
-            if self.zoomed is None:
-                # Resized while a tile shrinks (the zoom bar going away): it goes on, to
-                # its new place.
-                tile = shrinking.targetObject()
-                shrinking.setEndValue(tile.geometry())
-                tile.setGeometry(shrinking.currentValue())
+        moving = self.moving
+        if moving is not None and moving.state() == QPropertyAnimation.Running:
+            tile = moving.targetObject()
+            if self.zoomed is None or self.zoomed == tile.n:
+                # Resized while the tile grows or shrinks (the zoom bar coming or
+                # going): it goes on, to its new place.
+                moving.setEndValue(tile.geometry())
+                tile.setGeometry(moving.currentValue())
                 tile.raise_()
             else:
-                shrinking.stop()
+                moving.stop()
         for tile in self.tiles:
             self.place_caption(tile)
+
+    def set_clock(self, n, text):
+        label = self.tiles[n].clock
+        if text != label.text():
+            label.setText(text)
+            self.place_caption(self.tiles[n])
 
     def set_caption(self, n, text):
         tile = self.tiles[n]
@@ -256,9 +277,23 @@ class Mosaic(QWidget):
             self.place_caption(tile)
 
     def place_caption(self, tile):
+        """Places the tile's caption (bottom left) and its time (top right)."""
+        clock = tile.clock
+        shown = (
+            tile.isVisible()
+            and not self.animating(tile)
+            and bool(clock.text())
+            and (self.zoomed is None or self.zoomed == tile.n)
+        )
+        if shown:
+            clock.adjustSize()
+            clock.move(tile.x() + tile.width() - clock.width() - 4, tile.y() + 4)
+            clock.raise_()
+        clock.setVisible(shown)
         label = tile.caption
         shown = (
             tile.isVisible()
+            and not self.animating(tile)
             and bool(label.text())
             and (self.zoomed is None or self.zoomed == tile.n)
         )

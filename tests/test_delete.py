@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 
 import mosaic.player
 from mosaic.player import delete_message
-from mosaic.testing import click, landed, press
+from mosaic.testing import click, landed, press, wait
 
 
 def names(widget):
@@ -199,3 +199,37 @@ def test_the_confirmation_lists_the_files_and_their_size(tmp_path):
     assert "video 0.mkv" in text and "video 14.mkv" in text and "video 15.mkv" not in text
     assert text.endswith("and 5 more")
     assert delete_message(paths[:1]).startswith("Move this file (100.0 KB) to the trash?")
+
+
+@pytest.mark.gui
+def test_next_and_previous_keep_playing_or_paused(player, copies):
+    player.open_item(player.playlist.item(1))  # a.mp4, playing
+    landed(player)
+    player.set_playing(False)
+    press(Qt.Key_N)
+    landed(player)
+    assert player.current.text() == "b.mp4" and not player.playing
+    t = player.position()
+    wait(0.5)
+    assert player.position() == pytest.approx(t, abs=0.02)  # it really waits
+    player.set_playing(True)
+    press(Qt.Key_P)
+    assert player.current.text() == "a.mp4" and player.playing
+    landed(player)
+
+
+@pytest.mark.gui
+def test_several_videos_opened_at_once_wait_paused(player, copies):
+    paths, _trash = copies
+    for name in ("a.mp4", "b.mp4", "c.mp4"):
+        select(player.playlist, name)
+        press(Qt.Key_Delete)  # out of the playlist: to be added again
+    player.show_nothing()
+    player.add_videos(paths[:2])
+    assert player.current.text() == "a.mp4" and not player.playing
+    landed(player)
+    player.show_nothing()
+    player.add_videos(paths[2:])  # one alone: it plays
+    assert player.current.text() == "c.mp4" and player.playing
+    landed(player)
+    player.add_videos(paths[:2])

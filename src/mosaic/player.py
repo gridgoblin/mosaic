@@ -574,9 +574,12 @@ class Player(QMainWindow):
             self.load(self.current.data(Qt.UserRole), fraction, self.playing)
 
     def add_videos(self, videos):
-        """Appends videos to the playlist, and plays the first one if nothing plays."""
+        """Appends videos to the playlist. If nothing plays, opens the first one: it plays
+        when it came alone, and waits paused when several came at once (to look through
+        them first)."""
         known = {self.playlist.item(i).data(Qt.UserRole) for i in range(self.playlist.count())}
         first = None
+        added = 0
         for path in videos:
             if path in known:
                 continue
@@ -585,10 +588,11 @@ class Player(QMainWindow):
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
             self.playlist.addItem(item)
+            added += 1
             if first is None:
                 first = item
         if self.current is None and first is not None:
-            self.open_item(first)
+            self.open_item(first, playing=added == 1)
 
     def play_path(self, path):
         """Plays this video, adding it to the playlist first if it isn't in it."""
@@ -724,7 +728,8 @@ class Player(QMainWindow):
         else:
             # Waiting in the Deleted list: the next video is the one at its place.
             row = self.restore_row(self.current) - (1 if step > 0 else 0)
-        self.open_item(self.playlist.item((row + step) % count))
+        # Paused, the next video waits paused too, at its start.
+        self.open_item(self.playlist.item((row + step) % count), playing=self.playing or self.current is None)
 
     def play_previous(self):
         self.play_next(-1)
@@ -732,8 +737,9 @@ class Player(QMainWindow):
     def toggle_playlist(self):
         self.playlist_dock.setVisible(not self.playlist_dock.isVisible())
 
-    def open_item(self, item):
-        """Plays a playlist item, skipping to the next one if it can't be read."""
+    def open_item(self, item, playing=True):
+        """Plays a playlist item (or opens it paused), skipping to the next one if it
+        can't be read."""
         path = item.data(Qt.UserRole)
         try:
             duration = probe_duration(path)
@@ -750,7 +756,7 @@ class Player(QMainWindow):
             if readable:
                 row = self.playlist.row(item)
                 later = [i for i in readable if self.playlist.row(i) > row]
-                self.open_item((later or readable)[0])
+                self.open_item((later or readable)[0], playing)
             elif self.current is None:
                 self.show_nothing()
             return
@@ -768,7 +774,7 @@ class Player(QMainWindow):
 
         self.duration = duration
         self.setWindowTitle(f"Mosaic · {os.path.basename(path)}")
-        self.load(path, 0.0, True)
+        self.load(path, 0.0, playing)
         self.context.video_changed.emit(path)
 
     def load(self, path, fraction, playing):
@@ -806,6 +812,8 @@ class Player(QMainWindow):
         self.unzoom_without_seeking()
         for slider in self.grid_sliders:
             slider.setRange(0, 0)
+        for n in range(len(self.mosaic.tiles)):
+            self.mosaic.set_clock(n, "")
         self.time_label.setText("Add videos to the playlist")
         self.setWindowTitle("Mosaic")
         self.set_playing(False)
@@ -907,6 +915,9 @@ class Player(QMainWindow):
             return
         if self.seeking:
             self.resume_after_seek()
+        for i in range(self.parts):  # each tile's time in the video, at its top right
+            at = self.times[i]
+            self.mosaic.set_clock(i, "" if at is None else clock(at))
         n = self.mosaic.zoomed
         if n is not None:
             t = self.zoomed_position()
@@ -994,10 +1005,10 @@ class Player(QMainWindow):
             return
         self.grid_time = self.position()  # from the grid, or the grid's clock while zoomed
         self.grid_clock = time.monotonic()
-        if n is None:
-            self.mosaic.unzoom()
+        if n is None or old is None:
+            self.mosaic.zoom_animated(n)  # from the grid, or back to it
         else:
-            self.mosaic.zoomed = n
+            self.mosaic.zoomed = n  # from one part to another: at once
             self.mosaic.relayout()
         self.zoom_bar.setVisible(n is not None)
         for slider in self.grid_sliders:
