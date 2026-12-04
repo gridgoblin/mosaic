@@ -59,6 +59,15 @@ On a wide screen, more columns than rows keep the tiles closer to the video's sh
 
 Each tile decodes on the graphics card, which takes a few hundred MB of video memory per tile: 25 tiles need several GB. A tile also takes about 0.2 s to start the first time it is shown, so going to 25 tiles the first time takes a few seconds ("Starting the tiles…").
 
+#### Grids too large for the machine
+
+A tile's memory grows with the video's frame size: a 4K tile takes about as much as four 1080p ones. When a grid needs more video memory than is free, the tiles that can't get any decode on the processor instead, with their frames in RAM, which then fills within a minute until the whole system freezes. So mosaic checks first:
+
+- **Before a video opens, and before the grid grows**, it estimates the video memory and RAM the tiles will need, from the video's frame size, and compares them with what is free (video memory as reported by the NVIDIA or AMD driver; on other graphics, RAM only). If they don't fit, it asks: **Use** the largest grid that fits (shaped like yours), **Keep** yours anyway, or **Cancel**.
+- **While a video plays**, it watches every second. If the RAM runs out while mosaic grows, or some tiles fall back to the processor, it stops the tiles at once, before the system freezes, and asks the same question. If the tiles drop many of their frames (they can't keep up), it pauses the grid and asks.
+
+**Keep** is remembered for that frame size and number of parts: mosaic doesn't ask again, and doesn't watch that video.
+
 ### Mouse
 
 | Where | Action |
@@ -116,7 +125,9 @@ See [RUNNING.md](RUNNING.md#tests).
 | `tiles.py` | The grid of tiles, each drawing one libmpv player |
 | `widgets.py` | Time bar, frame preview, buttons |
 | `thumbnails.py` | Frames extracted with ffmpeg |
-| `media.py` | Video files, times, oshash |
+| `media.py` | Video files, times, frame sizes, oshash |
+| `resources.py` | What a grid costs in video memory and RAM, what is free, the largest grid that fits |
+| `guard.py` | Asks for a smaller grid before a video or grid too large, and watches memory and speed while playing |
 | `config.py` | The .env file and the Configuration dialog |
 | `plugins/` | The plugin API (`api.py`), loading (`loader.py`), and installing from the window (`installer.py`) |
 | `testing.py` | Test fixtures and helpers, for mosaic's tests and plugins' (a pytest plugin) |

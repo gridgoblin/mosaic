@@ -301,6 +301,7 @@ Run them with mosaic's virtualenv, where your plugin is installed, from your plu
 - Fixtures: `video` (a 160 s test video), `player` (one window for the whole run, with every installed plugin, put back at the start of the video, 4×4, paused, with nothing in the Deleted list, before each test).
 - Helpers: `press`, `type_text`, `click`, `hover`, `enter` (the mouse over a tile), `landed` (waits until the tiles have finished seeking), `wait`, `wait_until`.
 - The window is shared by all tests: undo what a test changes, or reset it in your fixture.
+- The guard that asks for a smaller grid when the machine can't take it (`player.guard`) is off in the test window, since what it reads of the machine varies: no question pops up in the middle of a test.
 - Mark window tests `gui`: `pytest -m "not gui"` then runs only the fast ones. Keep logic that needs no window (parsing, a server's answers) in plain functions, testable without it.
 
 The tagger's tests ([mosaic-tagger](../mosaic-tagger)) are a larger example.

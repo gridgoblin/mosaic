@@ -120,7 +120,9 @@ def video():
 def window(qapp, video):
     from mosaic.player import Player
 
-    w = Player([video], grid=(4, 4), plugins=installed_plugins(), mpv_options={"ao": "null"})
+    # No guard: what it reads of the machine varies. Its own tests turn it on, with
+    # readings of their own.
+    w = Player([video], grid=(4, 4), plugins=installed_plugins(), mpv_options={"ao": "null"}, guard=False)
     qapp.installEventFilter(w)
     w.show()
     w.start()
@@ -265,6 +267,8 @@ def reset(player):
     focus = QApplication.focusWidget()
     if focus is not None:
         focus.clearFocus()
+    player.guard.close_question()
+    player.guard.enabled = False
     if player.isFullScreen():
         player.showNormal()
     if player.mosaic.zoomed is not None:
