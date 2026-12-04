@@ -245,6 +245,9 @@ Also in `mosaic.plugins`, and part of the API like the rest:
 | `clock_precise(seconds)` | `"01:23.4"`, to a tenth of a second |
 | `parse_clock(text)` | Seconds from `"83.4"`, `"1:23.4"` or `"0:01:23.4"`; raises `ValueError` |
 | `oshash(path)` | The file's OpenSubtitles hash (16 hex digits), a fingerprint many video tools identify files by |
+| `expand(paths)` | The videos among the files given, and those directly inside the folders given (not their subfolders), each folder's in name order, as mosaic opens them |
+| `is_video(path)` | Whether the file's extension is one of a video |
+| `natural_key(path)` | A sort key by name that puts "Episode 2" before "Episode 10" |
 
 ## Testing a plugin
 
