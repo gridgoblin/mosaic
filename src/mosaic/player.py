@@ -7,7 +7,7 @@ import time
 
 from mpv import MPV
 from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QBrush, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -587,12 +587,23 @@ class Player(QMainWindow):
             item = QListWidgetItem(os.path.basename(path))
             item.setData(Qt.UserRole, path)
             item.setToolTip(path)
+            self.style_item(item)
             self.playlist.addItem(item)
             added += 1
             if first is None:
                 first = item
         if self.current is None and first is not None:
             self.open_item(first, playing=added == 1)
+
+    def style_item(self, item):
+        """The entry's background, as the plugins want it (context.add_playlist_style)."""
+        colour = self.context.playlist_background(item.data(Qt.UserRole))
+        item.setBackground(QBrush(colour) if colour is not None else QBrush())
+
+    def restyle_playlist(self):
+        for videos in (self.playlist, self.deleted):
+            for i in range(videos.count()):
+                self.style_item(videos.item(i))
 
     def play_path(self, path):
         """Plays this video, adding it to the playlist first if it isn't in it."""
@@ -1115,6 +1126,9 @@ class Player(QMainWindow):
                 used = self.context.handle_field_key(obj, focus, event)
                 if used is not None:
                     return used
+                if self.arrow_past_edge(focus, event):
+                    self.handle_key(key, event.modifiers())
+                    return True
             if key == Qt.Key_Shift:
                 return super().eventFilter(obj, event)
             in_grid_box = focus in self.grid_boxes
@@ -1134,6 +1148,20 @@ class Player(QMainWindow):
             if self.handle_key(key, event.modifiers()):
                 return True
         return super().eventFilter(obj, event)
+
+    @staticmethod
+    def arrow_past_edge(field, event):
+        """← with the cursor already at the start of a field (→ at its end), in a field
+        with the Qt property arrowsSeekAtEdges: the arrow seeks, as outside the field."""
+        if not isinstance(field, QLineEdit) or not field.property("arrowsSeekAtEdges"):
+            return False
+        if field.hasSelectedText() or event.modifiers() & ~(Qt.ShiftModifier | Qt.KeypadModifier):
+            return False
+        if event.key() == Qt.Key_Left:
+            return field.cursorPosition() == 0
+        if event.key() == Qt.Key_Right:
+            return field.cursorPosition() == len(field.text())
+        return False
 
     def drop_text_focus(self, clicked):
         """A click outside the text field being typed in (on a tile, a bar, a button)

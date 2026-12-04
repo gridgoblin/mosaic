@@ -14,6 +14,7 @@
 - ← at the start of an enlarged part goes on near the end of the previous part, and → at its end goes on in the next.
 - Panels (the playlist and plugins' docks) can be dragged by their title to the left or right side, or onto another panel to share its place as tabs. The layout is remembered.
 - Plugin API: `add_videos(paths)` and `play_video(path)`, for plugins that find videos (such as mosaic-stash).
+- Plugin API: `add_playlist_style(handler)` and `restyle_playlist()`, to tint the playlist's entries (such as the videos that have markers); and the `arrowsSeekAtEdges` property, for text fields where ← at the start and → at the end seek as outside the field.
 - First version: an installable package split into modules.
 - Plugins: the `mosaic.plugins` entry point group, the plugin API (`PluginContext`, API version 1), and loading that skips a failing plugin.
 - The tagger is now a plugin, in its own package and repository (`mosaic-tagger`), not installed by default.

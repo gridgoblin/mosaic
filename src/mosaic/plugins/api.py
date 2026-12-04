@@ -33,6 +33,7 @@ class PluginContext(QObject):
         self._player = player
         self._key_handlers = []
         self._field_key_handlers = []
+        self._playlist_styles = []
         self._services = {}
         self.settings_pages = []  # (title, factory): pages of the configuration dialog
 
@@ -152,6 +153,18 @@ class PluginContext(QObject):
         doesn't use on to its parents, so a handler can be called again for one press."""
         self._field_key_handlers.append(handler)
 
+    def add_playlist_style(self, handler):
+        """handler(path) -> QColor or None: a background for the video's entry in the
+        playlist (None: the usual one; the first handler with a colour wins). Asked when
+        a video is added, and for every video on restyle_playlist()."""
+        self._playlist_styles.append(handler)
+        self._player.restyle_playlist()
+
+    def restyle_playlist(self):
+        """Asks the playlist style handlers again, for every video: after what they
+        depend on changed."""
+        self._player.restyle_playlist()
+
     def add_settings_page(self, title, factory):
         """factory(parent) -> QWidget: a page of File > Configuration, made each time the
         dialog opens. A page with a save() method has it called when OK is pressed."""
@@ -177,6 +190,13 @@ class PluginContext(QObject):
 
     def handle_key(self, key, modifiers):
         return any(handler(key, modifiers) for handler in self._key_handlers)
+
+    def playlist_background(self, path):
+        for handler in self._playlist_styles:
+            colour = handler(path)
+            if colour is not None:
+                return colour
+        return None
 
     def handle_field_key(self, receiver, focus, event):
         for handler in self._field_key_handlers:

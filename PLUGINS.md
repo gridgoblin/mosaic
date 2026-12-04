@@ -134,7 +134,7 @@ A folder is installed *editable*: change the code, quit and start mosaic again, 
 
 **Keys.** A key handler returns True only for keys it used; anything else goes on to the other plugins and the player. Ignore keys pressed with Ctrl, Alt or Meta (the menus use Alt) unless you mean them. Handlers run before the player's own shortcuts, so taking Space, the arrows, F, M, N, P, L, Q, Esc or the digits breaks the player: see the key table in [README.md](README.md#keys), and the keys of the plugins you use (each one's README lists them).
 
-**Focus.** Give lists, tables, buttons and tabs `setFocusPolicy(Qt.NoFocus)`, and text fields `Qt.ClickFocus`. A widget with the default policy takes the keyboard focus, and then Space or the arrows go to it instead of the player. Keys typed in a text field reach `add_field_key_handler` handlers, not key handlers; Esc and Enter give the keys back to the player. A widget that must keep the focus when clicked (such as a list of suggestions that keeps the field typing) sets the Qt property `keepsTextFocus` to True.
+**Focus.** Give lists, tables, buttons and tabs `setFocusPolicy(Qt.NoFocus)`, and text fields `Qt.ClickFocus`. A widget with the default policy takes the keyboard focus, and then Space or the arrows go to it instead of the player. Keys typed in a text field reach `add_field_key_handler` handlers, not key handlers; Esc and Enter give the keys back to the player. A widget that must keep the focus when clicked (such as a list of suggestions that keeps the field typing) sets the Qt property `keepsTextFocus` to True. A text field with the Qt property `arrowsSeekAtEdges` set to True lets ← and → seek like outside a field once its cursor can't go further: ← with the cursor at the start, → at the end (no selection).
 
 **Delete.** Delete goes to the list clicked last (the player uses it, and Ctrl+Delete, in the playlist and its Deleted list). If your plugin has a list where Delete removes items, check `context.last_clicked_list()` is that list in your key handler.
 
@@ -224,6 +224,8 @@ context.add_settings_page("Bookmarks", lambda parent: Page(parent, self.settings
 | `add_under_zoom_bar(widget)` | A widget under the enlarged tile's time bar, as wide as the bar |
 | `set_tile_caption(n, html)` | Rich text at the bottom left of tile *n*; `""` hides it |
 | `add_key_handler(handler)` | `handler(key, modifiers) -> bool`, for keys pressed outside text fields, before the player's shortcuts. True: the key is used |
+| `add_playlist_style(handler)` | `handler(path) -> QColor or None`: a background for the video's entry in the playlist (and the Deleted list). The first handler with a colour wins |
+| `restyle_playlist()` | Asks the playlist style handlers again for every video, after what they depend on changed |
 | `add_field_key_handler(handler)` | `handler(receiver, focus, event) -> True / False / None`, for keys pressed while a text field has the focus. True: used; False: the field gets it; None: as without the handler. A key can come once per parent widget: act only when `receiver is focus` |
 | `add_settings_page(title, factory)` | A page of File > Configuration (see above) |
 | `settings(name)` | The plugin's own `QSettings` group |

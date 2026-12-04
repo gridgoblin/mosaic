@@ -1,9 +1,10 @@
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDockWidget, QLineEdit
 
 from mosaic.plugins import API_VERSION, Plugin, loader
-from mosaic.testing import enter, press, type_text, wait_until
+from mosaic.testing import enter, landed, press, type_text, wait, wait_until
 
 
 class Recorder(Plugin):
@@ -205,3 +206,56 @@ def test_the_helpers_find_videos_as_mosaic_does(tmp_path):
     assert [p.rsplit("/", 1)[1] for p in expand([str(tmp_path)])] == ["Episode 2.mp4", "Episode 10.mkv"]
     assert is_video("a.MKV") and not is_video("a.txt")
     assert sorted(["b10", "b9"], key=natural_key) == ["b9", "b10"]
+
+
+@pytest.mark.gui
+@pytest.mark.parametrize("seeks", [True, False])
+def test_arrows_seek_from_the_edges_of_a_field_that_asks_for_it(player, seeks):
+    field = QLineEdit()
+    field.setProperty("arrowsSeekAtEdges", seeks)
+    player.add_plugin_dock(make_dock(field), "")
+    try:
+        player.zoom(2)
+        player.seek_zoomed(5.0)
+        landed(player)
+        wait(0.7)  # past the time quick presses add up
+        field.setFocus()
+        wait_until(field.hasFocus, 2, "the field has no focus")
+        type_text("12")
+        press(Qt.Key_Right)  # at the end already
+        landed(player)
+        assert player.zoomed_position() == pytest.approx(10.0 if seeks else 5.0, abs=0.1)
+        assert field.hasFocus() and field.text() == "12"
+        press(Qt.Key_Left)  # the cursor moves: no seek
+        press(Qt.Key_Left)
+        assert field.cursorPosition() == 0
+        wait(0.7)
+        landed(player)
+        assert player.zoomed_position() == pytest.approx(10.0 if seeks else 5.0, abs=0.1)
+        press(Qt.Key_Left)  # at the start already
+        landed(player)
+        assert player.zoomed_position() == pytest.approx(5.0, abs=0.1)
+        assert field.hasFocus()
+    finally:
+        dock = field.parentWidget()
+        player.view_menu.removeAction(dock.toggleViewAction())
+        player.removeDockWidget(dock)
+        dock.deleteLater()
+
+
+@pytest.mark.gui
+def test_plugins_tint_the_playlist(player):
+    context = player.context
+    item = player.playlist.item(0)
+    tinted = set()
+    context.add_playlist_style(lambda path: QColor("#335533") if path in tinted else None)
+    try:
+        assert item.background().style() == Qt.NoBrush
+        tinted.add(item.data(Qt.UserRole))
+        context.restyle_playlist()
+        assert item.background().color() == QColor("#335533")
+        tinted.clear()
+        context.restyle_playlist()
+        assert item.background().style() == Qt.NoBrush
+    finally:
+        context._playlist_styles.clear()
