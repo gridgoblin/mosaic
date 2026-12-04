@@ -1,7 +1,7 @@
-"""The time bar, the frame preview and the control buttons."""
+"""The time bar, the frame preview, the control buttons, and menus that stay open."""
 
 
-from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPen, QRegion
 from PySide6.QtWidgets import (
     QLabel,
@@ -35,12 +35,25 @@ class SeekSlider(QSlider):
         self.setMouseTracking(True)
         self.segments = 1
         self.dragged = None  # the segment a drag started in
+        self.own = None  # (segment, value): a segment whose handle is elsewhere (the enlarged tile)
 
     def set_segments(self, segments):
         segments = max(int(segments), 1)
         if segments != self.segments:
             self.segments = segments
             self.update()
+
+    def set_own(self, segment, value=0):
+        """Puts one segment's handle at its own value (segment None: none has)."""
+        own = None if segment is None else (segment, value)
+        if own != self.own:
+            self.own = own
+            self.update()
+
+    def segment_value(self, segment):
+        if self.own is not None and self.own[0] == segment:
+            return self.own[1]
+        return self.sliderPosition()
 
     def geometry_parts(self):
         """The style option, the groove and the handle, as the style lays them out."""
@@ -86,13 +99,12 @@ class SeekSlider(QSlider):
             return
         painter = QStylePainter(self)
         option, groove, handle = self.geometry_parts()
-        position = self.sliderPosition()
         # Each segment is filled from its start up to its handle: the groove is drawn
         # empty, then full where filled.
         filled = QRegion()
         for segment in range(self.segments):
             start = 0 if segment == 0 else self.track(segment)[0]
-            filled += QRect(start, 0, self.value_x(position, segment) - start, self.height())
+            filled += QRect(start, 0, self.value_x(self.segment_value(segment), segment) - start, self.height())
         for value, clip in (
             (self.minimum(), QRegion(self.rect()).subtracted(filled)),
             (self.maximum(), filled),
@@ -113,7 +125,7 @@ class SeekSlider(QSlider):
             handle_option = QStyleOptionSlider(option)
             handle_option.subControls = QStyle.SC_SliderHandle
             # A rect as wide as the handle, so that the handle at the minimum fills it.
-            x = self.value_x(position, segment) - handle.width() // 2
+            x = self.value_x(self.segment_value(segment), segment) - handle.width() // 2
             handle_option.rect = QRect(x, option.rect.y(), handle.width(), option.rect.height())
             handle_option.sliderPosition = handle_option.sliderValue = self.minimum()
             if segment == self.dragged:
@@ -196,3 +208,27 @@ def button(icon, tip, slot, style):
     b.setFocusPolicy(Qt.NoFocus)  # the window handles the keys
     b.clicked.connect(slot)
     return b
+
+
+class StayOpen(QObject):
+    """Installed on a menu: clicking a checkbox entry (or Enter / Space on it) toggles it
+    and leaves the menu open, to toggle several. Other entries close the menu as usual."""
+
+    def eventFilter(self, menu, event):
+        kind = event.type()
+        if kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            action = menu.actionAt(event.position().toPoint())
+        elif kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            action = menu.activeAction()
+        else:
+            return False
+        if action is None or not action.isCheckable() or not action.isEnabled() or action.menu():
+            return False
+        action.trigger()
+        return True
+
+
+def keep_open_on_toggle(menu):
+    """Checkbox entries of this menu (its submenus have their own) toggle without
+    closing it."""
+    menu.installEventFilter(StayOpen(menu))

@@ -13,6 +13,8 @@
 - Next and previous (N, P) keep the video paused when it was.
 - A tile grows from its place in the grid when enlarged, and shrinks back to it, in half a second. While a tile is enlarged, the grid's time (the lower time bar) goes on while it plays; the other tiles only pause to save power, and catch up when the grid comes back.
 - ← at the start of an enlarged part goes on near the end of the previous part, and → at its end goes on in the next.
+- While a tile is enlarged, its handle on the bar of parts follows it as it plays or seeks; the other parts' handles show the grid's time.
+- In the menus, ticking a checkbox entry (such as a panel in View) leaves the menu open, to toggle several at once.
 - Panels (the playlist and plugins' docks) can be dragged by their title to the left or right side, or onto another panel to share its place as tabs. The layout is remembered.
 - Plugin API: `add_videos(paths)` and `play_video(path)`, for plugins that find videos (such as mosaic-stash).
 - Plugin API: `add_playlist_style(handler)` and `restyle_playlist()`, to tint the playlist's entries (such as the videos that have markers); and the `arrowsSeekAtEdges` property, for text fields where ← at the start and → at the end seek as outside the field.

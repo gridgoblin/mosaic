@@ -306,3 +306,18 @@ def test_each_tile_shows_its_time_at_its_top_right(player):
     player.zoom(6)
     wait(0.7)
     assert mosaic.tiles[6].clock.isVisible() and not mosaic.tiles[0].clock.isVisible()
+
+
+def test_the_enlarged_tiles_handle_on_the_parts_bar_follows_it(player):
+    player.zoom(3)
+    player.seek_zoomed(7.0)  # elsewhere than the grid
+    landed(player)
+    wait(0.2)
+    own = player.slider.own
+    assert own is not None and own[0] == 3 and own[1] == pytest.approx(7000, abs=200)
+    assert player.slider.value() == pytest.approx(player.position() * 1000, abs=200)  # the others
+    x = player.slider.value_x(own[1], 3)
+    assert player.slider.track(3)[0] + player.slider.track(3)[1] * 0.6 < x  # 7 s of 10: past the middle
+    press(Qt.Key_Escape)
+    wait(0.7)
+    assert player.slider.own is None

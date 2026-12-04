@@ -47,7 +47,7 @@ from .plugins import installer, loader
 from .plugins.api import PluginContext
 from .thumbnails import Thumbnailer
 from .tiles import DEFAULT_GRID, MAX_PARTS, Mosaic, Tile, grid_shape, parse_grid, send
-from .widgets import Preview, SeekSlider, button
+from .widgets import Preview, SeekSlider, button, keep_open_on_toggle
 
 PRESETS = {Qt.Key_3: (3, 3), Qt.Key_4: (4, 4), Qt.Key_5: (5, 5)}  # keys for square grids
 
@@ -405,6 +405,8 @@ class Player(QMainWindow):
         self.dock_actions_end = view.addSeparator()  # plugins' docks go before it
         self.add_action(view, "Full screen\tF", self.toggle_full_screen)
         grids = view.addMenu("Grid")
+        for menu in (file, view, grids):
+            keep_open_on_toggle(menu)
         for key, (rows, cols) in PRESETS.items():
             self.add_action(grids, f"{rows}×{cols}\t{rows}", lambda rows=rows, cols=cols: self.set_grid(rows, cols))
         playback = menus.addMenu("&Playback")
@@ -412,6 +414,7 @@ class Player(QMainWindow):
         self.add_action(playback, "Next video\tN", self.play_next)
         self.add_action(playback, "Previous video\tP", self.play_previous)
         self.add_action(playback, "Mute\tM", self.toggle_mute)
+        keep_open_on_toggle(playback)
 
     def add_action(self, menu, text, slot, shortcut=None):
         """A menu entry. The keys after a tab in its text are only shown: the window's
@@ -868,6 +871,7 @@ class Player(QMainWindow):
         self.unzoom_without_seeking()
         for slider in self.grid_sliders:
             slider.setRange(0, 0)
+        self.slider.set_own(None)
         for n in range(len(self.mosaic.tiles)):
             self.mosaic.set_clock(n, "")
         self.time_label.setText("Add videos to the playlist")
@@ -1009,6 +1013,8 @@ class Player(QMainWindow):
         if not any(slider.isSliderDown() for slider in self.grid_sliders):
             for slider in self.grid_sliders:
                 slider.setValue(int(t * 1000))
+        # The enlarged tile's own handle follows it; the others show the grid's time.
+        self.slider.set_own(n, int(self.zoomed_position() * 1000) if n is not None else 0)
         if self.seeking and time.monotonic() - self.seek_started > 0.5:
             self.time_label.setText("Starting the tiles…")
             return
