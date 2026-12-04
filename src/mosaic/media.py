@@ -6,6 +6,7 @@ import re
 import struct
 import subprocess
 import sys
+from typing import NamedTuple
 
 VIDEO_EXTENSIONS = {
     ".3gp", ".asf", ".avi", ".divx", ".f4v", ".flv", ".m2ts", ".m4v", ".mk3d",
@@ -14,12 +15,21 @@ VIDEO_EXTENSIONS = {
 }  # fmt: skip
 
 
-def probe_duration(path):
-    """The duration of a video; raises ValueError for a file without video."""
+class VideoInfo(NamedTuple):
+    duration: float
+    width: int  # 0 when unknown
+    height: int
+    fps: float  # 0.0 when unknown
+
+
+def probe_video(path):
+    """A video's duration, frame size and frame rate; raises ValueError for a file
+    without video."""
     out = subprocess.run(
         [
             "ffprobe", "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=codec_type:format=duration", "-of", "json", path,
+            "-show_entries", "stream=codec_type,width,height,avg_frame_rate:format=duration",
+            "-of", "json", path,
         ],
         capture_output=True,
         text=True,
@@ -28,7 +38,20 @@ def probe_duration(path):
     info = json.loads(out)
     if not info.get("streams"):
         raise ValueError("no video stream")
-    return float(info["format"]["duration"])
+    stream = info["streams"][0]
+    try:
+        num, _, den = stream.get("avg_frame_rate", "0/1").partition("/")
+        fps = float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        fps = 0.0
+    return VideoInfo(
+        float(info["format"]["duration"]), int(stream.get("width") or 0), int(stream.get("height") or 0), fps
+    )
+
+
+def probe_duration(path):
+    """The duration of a video; raises ValueError for a file without video."""
+    return probe_video(path).duration
 
 
 def move_to_trash(path):

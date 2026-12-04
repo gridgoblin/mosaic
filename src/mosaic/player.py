@@ -39,9 +39,10 @@ from .media import (
     expand,
     file_size,
     move_to_trash,
-    probe_duration,
+    probe_video,
     size_text,
 )
+from .guard import Guard
 from .plugins import installer, loader
 from .plugins.api import PluginContext
 from .thumbnails import Thumbnailer
@@ -119,9 +120,10 @@ def report_not_deleted(parent, paths):
 
 
 class Player(QMainWindow):
-    def __init__(self, videos, grid=None, plugins=None, mpv_options=None):
+    def __init__(self, videos, grid=None, plugins=None, mpv_options=None, guard=True):
         """plugins: {name: plugin class} to start instead of the installed ones (tests).
-        mpv_options: more options for every tile's mpv (tests: no sound device)."""
+        mpv_options: more options for every tile's mpv (tests: no sound device).
+        guard: whether to watch that the grid fits the machine (see guard.py)."""
         super().__init__()
         self.mpv_options = mpv_options or {}
         self.settings = QSettings("mosaic", "mosaic")
@@ -139,6 +141,10 @@ class Player(QMainWindow):
         # mpv reports each tile's time and whether it is seeking from its own thread:
         # reading them from the Qt thread would wait while a tile opens a file.
         self.times = []
+        self.hwdec = []  # each tile's hardware decoder ("no": on the processor)
+        self.drop_counts = []  # each tile's frames dropped: [by the output, by the decoder]
+        self.video_info = None  # the current video's duration, frame size and frame rate
+        self.guard = Guard(self, enabled=guard)
         self.tile_seeking = []
         self.tile_ended = []  # stopped on the file's last frame (the last part only)
         self.playing = False
@@ -513,12 +519,19 @@ class Player(QMainWindow):
                 **self.mpv_options,
             )
             self.times.append(None)
+            self.hwdec.append(None)
+            self.drop_counts.append([0, 0])
             self.tile_seeking.append(False)
             self.tile_ended.append(False)
             player.observe_property("time-pos", lambda _, value, n=n: self.times.__setitem__(n, value))
             player.observe_property(
                 "seeking", lambda _, value, n=n: self.tile_seeking.__setitem__(n, bool(value))
             )
+            player.observe_property("hwdec-current", lambda _, value, n=n: self.hwdec.__setitem__(n, value))
+            for i, name in enumerate(("frame-drop-count", "decoder-frame-drop-count")):
+                player.observe_property(
+                    name, lambda _, value, n=n, i=i: self.drop_counts[n].__setitem__(i, value or 0)
+                )
             player.observe_property(
                 "eof-reached", lambda _, value, n=n: self.tile_ended.__setitem__(n, bool(value))
             )
@@ -545,13 +558,19 @@ class Player(QMainWindow):
             box.setValue(value)
             box.blockSignals(False)
 
-    def set_grid(self, rows, cols):
+    def set_grid(self, rows, cols, check=True, reload=True):
         """Changes the grid, staying at the same point in the parts: halfway through
-        stays halfway through."""
+        stays halfway through. check: first ask, if the grid is too large for the
+        video (see guard.py). reload: load the current video into the new grid."""
         rows = min(max(int(rows), 1), MAX_PARTS)
         cols = min(max(int(cols), 1), MAX_PARTS // rows)
         if (rows, cols) == (self.rows, self.cols):
             self.show_grid()
+            return
+        if check:
+            self.guard.before_grid(
+                rows, cols, lambda grid: self.set_grid(*(grid or (rows, cols)), check=False, reload=reload)
+            )
             return
         self.rows, self.cols = rows, cols
         self.show_grid()
@@ -570,7 +589,7 @@ class Player(QMainWindow):
         self.mosaic.parts = parts
         self.mosaic.relayout()
         self.mosaic.reveal_next()
-        if self.current is not None:
+        if self.current is not None and reload:
             self.load(self.current.data(Qt.UserRole), fraction, self.playing)
 
     def add_videos(self, videos):
@@ -742,7 +761,7 @@ class Player(QMainWindow):
         can't be read."""
         path = item.data(Qt.UserRole)
         try:
-            duration = probe_duration(path)
+            info = probe_video(path)
         except (subprocess.CalledProcessError, KeyError, ValueError):
             item.setData(UNREADABLE, True)
             item.setForeground(Qt.gray)
@@ -760,7 +779,15 @@ class Player(QMainWindow):
             elif self.current is None:
                 self.show_nothing()
             return
+        self.guard.before_open(
+            info, os.path.basename(path), lambda grid: self.open_probed(item, info, playing, grid)
+        )
 
+    def open_probed(self, item, info, playing, grid=None):
+        """Opens a playlist item whose video was probed, in grid if given."""
+        path = item.data(Qt.UserRole)
+        if grid is not None:
+            self.set_grid(*grid, check=False, reload=False)
         self.unzoom_without_seeking()
         if self.current is not None:
             font = self.current.font()
@@ -772,7 +799,8 @@ class Player(QMainWindow):
         item.setFont(font)
         self.playlist.scrollToItem(item)
 
-        self.duration = duration
+        self.duration = info.duration
+        self.video_info = info
         self.setWindowTitle(f"Mosaic · {os.path.basename(path)}")
         self.load(path, 0.0, playing)
         self.context.video_changed.emit(path)
@@ -793,6 +821,23 @@ class Player(QMainWindow):
             else:
                 self.open_in_tile(n, path, target)
         self.set_playing(playing)
+        self.guard.opened()
+
+    def stop_tiles(self):
+        """Stops every tile, giving back their memory; reload() starts them again."""
+        self.set_playing(False)
+        self.pending_loads.clear()
+        self.seeking = False
+        for player in self.players:
+            send(player, "stop")
+
+    def reload(self, fraction, grid=None):
+        """Loads the current video again at fraction of its parts, in grid if given, and plays."""
+        if self.current is None:
+            return
+        if grid is not None:
+            self.set_grid(*grid, check=False, reload=False)
+        self.load(self.current.data(Qt.UserRole), fraction, True)
 
     def open_in_tile(self, n, path, target):
         send(self.players[n], "set", "speed", "1")
@@ -827,6 +872,11 @@ class Player(QMainWindow):
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         self.add_videos(expand(paths))
 
+    @property
+    def drops(self):
+        """Each tile's frames dropped so far."""
+        return [a + b for a, b in self.drop_counts]
+
     def position(self):
         """The grid's time: how far into its own part the first tile is. While a tile
         is enlarged, where the grid would be had it gone on playing."""
@@ -848,6 +898,8 @@ class Player(QMainWindow):
         """Plays or pauses the grid, or only the zoomed tile while one is zoomed."""
         if self.mosaic.zoomed is not None:
             self.position()  # the grid's time up to now, before it stops or starts
+        if playing and not self.playing:
+            self.guard.quiet()
         self.playing = playing
         zoomed = self.mosaic.zoomed
         for n, player in enumerate(self.active):
@@ -864,6 +916,7 @@ class Player(QMainWindow):
             self.set_playing(not self.playing)
 
     def start_seeking(self, targets):
+        self.guard.quiet()
         self.seeking = True
         self.seek_targets = list(targets)
         self.seek_started = time.monotonic()
@@ -1223,6 +1276,7 @@ class Player(QMainWindow):
                     print(f"mosaic: plugin {info.name}: shutdown failed: {error}", file=sys.stderr)
         self.timer.stop()
         self.drift_timer.stop()
+        self.guard.timer.stop()
         # The tiles' frame callbacks stay: replacing one frees it, which crashes when
         # mpv's video thread is calling it. The process ends before the tiles go.
         for player in self.players:

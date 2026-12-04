@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Grids too large for the machine: before a video opens or the grid grows, mosaic estimates the video memory and RAM the tiles need (from the video's frame size) and, if they don't fit, offers the largest grid that does. While playing, it stops the tiles before the RAM runs out, or when tiles fall back to decoding on the processor, and pauses when they drop most of their frames, then asks the same. Before, a 4K video at 5×5 filled the RAM until the system froze.
 - MIT license.
 - Two time bars across the full width: the whole video, split into touching segments (one per part, with black lines between them and a handle in each), so it shows where every tile is; and below it one part, whose handle moves *n* times faster. The enlarged tile's bar also takes the full width, with its part and times above it.
 - README: an animated demo and screenshots (in `docs/`).
