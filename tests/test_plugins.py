@@ -169,8 +169,8 @@ def test_services_between_plugins(player):
 def test_plugins_import_only_from_mosaic_plugins():
     import mosaic.plugins as api
 
-    assert set(api.__all__) == {"API_VERSION", "Plugin", "PluginContext", "clock", "clock_precise", "oshash",
-                                "parse_clock"}  # fmt: skip
+    assert set(api.__all__) == {"API_VERSION", "Plugin", "PluginContext", "clock", "clock_precise", "expand",
+                                "is_video", "natural_key", "oshash", "parse_clock"}  # fmt: skip
     assert api.clock_precise(api.parse_clock("1:23.4")) == "01:23.4"
 
 
@@ -193,3 +193,15 @@ def test_plugins_add_and_play_videos(player, video, tmp_path):
         for i in reversed(range(player.playlist.count())):
             if player.playlist.item(i).data(Qt.UserRole) == other:
                 player.playlist.takeItem(i)
+
+
+def test_the_helpers_find_videos_as_mosaic_does(tmp_path):
+    from mosaic.plugins import expand, is_video, natural_key
+
+    for name in ("Episode 10.mkv", "Episode 2.mp4", "notes.txt"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "deeper.mkv").write_bytes(b"")
+    assert [p.rsplit("/", 1)[1] for p in expand([str(tmp_path)])] == ["Episode 2.mp4", "Episode 10.mkv"]
+    assert is_video("a.MKV") and not is_video("a.txt")
+    assert sorted(["b10", "b9"], key=natural_key) == ["b9", "b10"]

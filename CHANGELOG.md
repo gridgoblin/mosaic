@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- `mosaic.plugins` also exports `expand`, `is_video` and `natural_key`: plugins find videos the way mosaic does. They only add to the API, so `API_VERSION` stays 1.
 - MIT license.
 - Two time bars across the full width: the whole video, split into touching segments (one per part, with black lines between them and a handle in each), so it shows where every tile is; and below it one part, whose handle moves *n* times faster. The enlarged tile's bar also takes the full width, with its part and times above it.
 - README: an animated demo and screenshots (in `docs/`).
