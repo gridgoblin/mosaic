@@ -46,6 +46,8 @@ def guard(player):
     g = player.guard
     g.enabled = True
     g.timer.stop()  # the tests call watch() themselves
+    second = player.second
+    player.second = None  # this machine's processor graphics and idle cores vary: see second_decoder
     g.free_video_memory = lambda: 500
     g.own_video_memory = lambda: None  # the estimate of what the tiles hold
     g.available_ram = lambda: 20000
@@ -61,6 +63,8 @@ def guard(player):
     g.own_video_memory = resources.own_video_memory
     g.available_ram = resources.available_ram
     g.process_ram = resources.process_ram
+    g.cpu = resources.CpuMeter()
+    player.second = second
     player.settings.remove("guard/kept")
     player.settings.remove("guard/decode_rate")
     player.settings.remove("guard/on_processor")
@@ -247,7 +251,7 @@ def test_a_grid_too_slow_is_offered_what_the_card_decoded(player, guard):
     guard.free_video_memory = lambda: 20000  # memory isn't what limits here
     guard.opened()
     player.set_playing(True)
-    guard.samples = [(0.7, 120.0)] * 3
+    guard.samples = [(0.7, {resources.gpu_id(): (16, 120.0, 0.7)})] * 3
     guard.too_slow(0.7)
     assert "can't keep up" in guard.question.text()
     assert guard.question_buttons["use"].text() == "Use 2×2"
@@ -321,7 +325,7 @@ def test_a_kept_grid_still_learns_its_speed(player, guard):
         wait(0.4)
     assert guard.decode_rate(player.video_info) > 80 and guard.question is None
     # Too slow while kept: learned, neither paused nor asked.
-    guard.samples = [(0.7, 120.0)] * 3
+    guard.samples = [(0.7, {resources.gpu_id(): (16, 120.0, 0.7)})] * 3
     guard.too_slow(0.7)
     assert guard.question is None and player.playing
     assert guard.decode_rate(player.video_info) == pytest.approx(120 * 0.2304, abs=0.1)
@@ -370,6 +374,63 @@ def test_tiles_all_on_the_processor_beyond_the_ram_stop_the_grid(player, guard):
     guard.answer("use")
     landed(player)
     assert (player.rows, player.cols) == (2, 3)
+
+
+class Cores:
+    """A processor meter that reads what the test says: (idle cores, mosaic's own)."""
+
+    def __init__(self, idle, own=0.0):
+        self.idle, self.own = idle, own
+
+    def sample(self):
+        return self.idle, self.own
+
+
+SECOND = resources.SecondDecoder("/dev/dri/renderD128", "iHD", "8086:3e98")
+
+
+def test_the_tiles_the_card_cant_decode_in_time_go_to_the_second_decoder(player, guard):
+    guard.free_video_memory = lambda: 20000
+    player.second = SECOND
+    info = player.video_info  # 640×360 at 30 fps: a tile is 6.9 megapixels a second
+    guard.learn_rate(info, 6 * 30 * 0.2304)  # the card: 6 tiles in time
+    per_tile = resources.second_tile_cores(640, 360, 30)
+    guard.cpu = Cores(idle=resources.CORES_LEFT + 4.5 * per_tile)  # cores for 4 more
+    assert guard.second_tiles(info, 4, 4) == 4
+    guard.learn_rate(info, 3 * 30 * 0.2304, decoder=SECOND.id)  # it decodes 3 in time
+    assert guard.second_tiles(info, 4, 4) == 3
+    assert guard.second_tiles(info, 2, 3) == 0  # the card decodes 6 in time
+    guard.cpu = Cores(idle=0.0, own=resources.CORES_LEFT + 2.5 * per_tile)  # mosaic's own cores come back
+    assert guard.second_tiles(info, 4, 4) == 2
+    guard.cpu = Cores(idle=0.0)  # busy: none
+    assert guard.second_tiles(info, 4, 4) == 0
+    # Asked before playing: the card's 6, and 2 on the processor's graphics.
+    guard.cpu = Cores(idle=resources.CORES_LEFT + 2.5 * per_tile)
+    player.set_grid(4, 4) if (player.rows, player.cols) != (4, 4) else None
+    fit = guard.fitting(info, 4, 4)
+    assert "about 8 tiles of it in time (2 of them on the processor's graphics)" in fit[1]
+    assert fit[0] == (2, 4)
+    # No second decoder, or a codec it can't decode: none.
+    player.settings.setValue(guard.second_key(info), True)
+    assert guard.second_tiles(info, 4, 4) == 0
+    player.second = None
+    assert guard.second_tiles(info, 4, 4) == 0
+
+
+def test_each_decoder_keeps_the_tiles_it_decodes_in_time(player, guard):
+    """Too slow: the card's tiles missed most frames, the second decoder's kept up. The
+    card keeps what it decoded in time, the second decoder all its tiles."""
+    guard.free_video_memory = lambda: 20000
+    player.second = SECOND
+    guard.opened()
+    player.set_playing(True)
+    guard.samples = [(0.5, {resources.gpu_id(): (12, 180.0, 0.5), SECOND.id: (4, 120.0, 0.0)})] * 3
+    guard.too_slow(0.5)
+    assert guard.question_buttons["use"].text() == "Use 3×3"  # 6 + 4 tiles, in a square
+    guard.answer("keep")
+    info = player.video_info
+    assert guard.decode_rate(info) == pytest.approx(180 * 0.2304, abs=0.1)
+    assert guard.decode_rate(info, SECOND.id) is None  # it kept up: its speed isn't known
 
 
 def resources_checks():

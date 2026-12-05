@@ -18,6 +18,7 @@ mosaic starts every plugin installed in its virtualenv. **None is installed by d
 - Python 3.11 or newer
 - libmpv: `sudo dnf install mpv-libs` on Fedora
 - ffprobe and ffmpeg on your `PATH` (ffmpeg for the frame previews and the tests)
+- Optional, beside an NVIDIA card: the VA-API driver of the processor's own graphics, so that they decode the tiles the card can't in time. For Intel on Fedora, RPM Fusion's `sudo dnf swap libva-intel-media-driver intel-media-driver --allowerasing` (Fedora's own leaves out H.264 and HEVC). mosaic finds it by itself.
 - For the tests: `mutter` and `dbus-run-session`
 
 ## Install
