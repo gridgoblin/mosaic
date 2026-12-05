@@ -46,7 +46,18 @@ from .media import (
 from .plugins import installer, loader
 from .plugins.api import PluginContext
 from .thumbnails import Thumbnailer
-from .tiles import DEFAULT_GRID, MAX_PARTS, Mosaic, Tile, grid_shape, parse_grid, send
+from .tiles import (
+    DEFAULT_GRID,
+    HWDEC,
+    MAX_PARTS,
+    RESIZING_HWDEC,
+    Mosaic,
+    Tile,
+    decode_size,
+    grid_shape,
+    parse_grid,
+    send,
+)  # fmt: skip
 from .widgets import Preview, SeekSlider, button
 
 PRESETS = {Qt.Key_3: (3, 3), Qt.Key_4: (4, 4), Qt.Key_5: (5, 5)}  # keys for square grids
@@ -142,8 +153,17 @@ class Player(QMainWindow):
         # reading them from the Qt thread would wait while a tile opens a file.
         self.times = []
         self.hwdec = []  # each tile's hardware decoder ("no": on the processor)
+        # Each tile's size its video is decoded at (None: the video's own, or nothing
+        # loaded); see decode_size.
+        self.decoded_sizes = []
         self.drop_counts = []  # each tile's frames dropped: [by the output, by the decoder]
         self.video_info = None  # the current video's duration, frame size and frame rate
+        # The video the tiles hold, whose memory they keep until they open another,
+        # even when it is no longer the current one (removed, deleted).
+        self.loaded_info = None
+        # Whether the tiles decode it at their own size, not the video's: only when the
+        # grid wouldn't fit otherwise (see Guard.should_resize).
+        self.resizing = False
         self.guard = Guard(self, enabled=guard)
         self.tile_seeking = []
         self.tile_ended = []  # stopped on the file's last frame (the last part only)
@@ -506,9 +526,10 @@ class Player(QMainWindow):
             n = len(self.players)
             player = MPV(
                 vo="libmpv",
-                # Never VDPAU: when video memory runs out, mpv falls back to it, and the
-                # NVIDIA VDPAU driver crashes with several players starting at once.
-                hwdec="nvdec,vaapi,no",
+                hwdec=HWDEC,  # or RESIZING_HWDEC, set for each video (see open_in_tile)
+                # Fewer decoded frames kept ahead on the card: 6 by default, about 200
+                # MiB a 4K tile, for nothing visible.
+                hwdec_extra_frames=1,
                 input_default_bindings=False,
                 osc=False,
                 keep_open="always",
@@ -520,6 +541,7 @@ class Player(QMainWindow):
             )
             self.times.append(None)
             self.hwdec.append(None)
+            self.decoded_sizes.append(None)
             self.drop_counts.append([0, 0])
             self.tile_seeking.append(False)
             self.tile_ended.append(False)
@@ -578,6 +600,8 @@ class Player(QMainWindow):
         parts = rows * cols
         if parts == self.parts:
             self.mosaic.relayout()  # the same parts, laid out differently
+            for n in range(parts):
+                self.redecode(n)
             return
         fraction = self.position() / self.chunk if self.current is not None and self.chunk else 0.0
         self.unzoom_without_seeking()
@@ -823,6 +847,9 @@ class Player(QMainWindow):
         for slider in self.grid_sliders:
             slider.setRange(0, int(self.chunk * 1000))
         self.slider.set_segments(self.parts)  # one handle per part, split by black lines
+        # Decided before loaded_info changes: the memory held is the old video's.
+        self.resizing = self.guard.should_resize(self.video_info, self.rows, self.cols)
+        self.loaded_info = self.video_info
         self.zoom_slider.setRange(0, int(self.chunk * 1000))
         t = fraction * self.chunk
         self.start_seeking(offset + t for offset in self.offsets)  # they start together
@@ -839,6 +866,7 @@ class Player(QMainWindow):
         self.set_playing(False)
         self.pending_loads.clear()
         self.seeking = False
+        self.loaded_info = None
         for player in self.players:
             send(player, "stop")
 
@@ -850,9 +878,53 @@ class Player(QMainWindow):
             self.set_grid(*grid, check=False, reload=False)
         self.load(self.current.data(Qt.UserRole), fraction, True)
 
+    def grid_box(self, rows, cols):
+        """The largest a tile of a rows × cols grid shows its video at, in pixels: its
+        share of the screen (the window can grow to it)."""
+        screen = self.screen()
+        size = screen.size() * screen.devicePixelRatio()
+        return size.width() // cols, size.height() // rows
+
+    def tile_box(self, n):
+        """The largest the tile n shows its video at: in the grid, its share of the
+        screen; enlarged, the whole screen."""
+        if self.mosaic.zoomed == n:
+            return self.grid_box(1, 1)
+        return self.grid_box(self.rows, self.cols)
+
+    def wanted_size(self, n):
+        info = self.loaded_info
+        if info is None or not self.resizing:
+            return None
+        return decode_size(info.width, info.height, *self.tile_box(n))
+
     def open_in_tile(self, n, path, target):
+        size = self.wanted_size(n)
+        self.decoded_sizes[n] = size
+        # For this file only; %length% quotes values holding commas or equal signs.
+        options = {
+            "start": f"{target:.3f}",
+            "hwdec": HWDEC if size is None else RESIZING_HWDEC,
+            "vd-lavc-o": "" if size is None else f"resize={size[0]}x{size[1]}",
+        }
+        quoted = ",".join(f"{key}=%{len(value)}%{value}" for key, value in options.items())
         send(self.players[n], "set", "speed", "1")
-        send(self.players[n], "loadfile", path, "replace", -1, f"start={target:.3f}")
+        send(self.players[n], "loadfile", path, "replace", -1, quoted)
+
+    def redecode(self, n):
+        """Decodes tile n again at the size it now needs (enlarged or back in the grid),
+        from where it is. Only for a tile decoded smaller than its video: the others are
+        already at full size."""
+        if n is None or n >= self.parts or self.decoded_sizes[n] is None:
+            return
+        size = self.wanted_size(n)
+        info = self.loaded_info
+        size = size or (info.width - info.width % 2, info.height - info.height % 2)
+        if size == self.decoded_sizes[n]:
+            return
+        self.decoded_sizes[n] = size
+        send(self.players[n], "set", "vd-lavc-o", f"resize={size[0]}x{size[1]}")
+        send(self.players[n], "video-reload")
 
     def tile_ready(self, n):
         if n in self.pending_loads:
@@ -863,6 +935,7 @@ class Player(QMainWindow):
         for player in self.players:
             send(player, "stop")
         self.current = None
+        self.loaded_info = None
         self.chunk = 0.0
         self.seeking = False
         self.unzoom_without_seeking()
@@ -1078,6 +1151,8 @@ class Player(QMainWindow):
         for slider in self.grid_sliders:
             slider.setEnabled(n is None)
         self.apply_sound()
+        self.redecode(old)
+        self.redecode(n)
         if n is None:
             self.seek_all(self.grid_time)  # brings the zoomed tile back in step
             return

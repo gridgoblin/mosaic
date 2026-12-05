@@ -20,6 +20,7 @@ class VideoInfo(NamedTuple):
     width: int  # 0 when unknown
     height: int
     fps: float  # 0.0 when unknown
+    codec: str = ""  # ffprobe's name, such as "h264" or "hevc"; "" when unknown
 
 
 def probe_video(path):
@@ -28,7 +29,7 @@ def probe_video(path):
     out = subprocess.run(
         [
             "ffprobe", "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=codec_type,width,height,avg_frame_rate:format=duration",
+            "-show_entries", "stream=codec_type,codec_name,width,height,avg_frame_rate:format=duration",
             "-of", "json", path,
         ],
         capture_output=True,
@@ -45,8 +46,9 @@ def probe_video(path):
     except (ValueError, ZeroDivisionError):
         fps = 0.0
     return VideoInfo(
-        float(info["format"]["duration"]), int(stream.get("width") or 0), int(stream.get("height") or 0), fps
-    )
+        float(info["format"]["duration"]), int(stream.get("width") or 0), int(stream.get("height") or 0), fps,
+        stream.get("codec_name", ""),
+    )  # fmt: skip
 
 
 def probe_duration(path):

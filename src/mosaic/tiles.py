@@ -17,6 +17,33 @@ DEFAULT_GRID = (4, 4)  # rows, columns
 MAX_PARTS = 25
 
 
+# A tile shows its video at most at its own size: a video larger than that is decoded
+# straight to it, the graphics card shrinking each frame as it decodes (NVIDIA's
+# cuvid). The card then keeps only the frames the decoder needs at full size, not the
+# frames waiting to be shown: a 4K tile takes about 470 MiB of video memory instead of
+# 1100, and twice as many fit. The small frames go through RAM (cuda-copy: mpv can't
+# keep resized frames on the card), a few MB a second. Without an NVIDIA card,
+# cuda-copy fails at once and the usual decoders take over, at full size.
+RESIZING_HWDEC = "cuda-copy,nvdec,vaapi,no"
+# Never VDPAU: when video memory runs out, mpv falls back to it, and the NVIDIA VDPAU
+# driver crashes with several players starting at once.
+HWDEC = "nvdec,vaapi,no"
+RESIZE_GAIN = 0.75  # decoded smaller only when it saves at least a quarter of the pixels
+
+
+def decode_size(width, height, box_width, box_height):
+    """The size to decode a width × height video at, to fill a box_width × box_height
+    tile (in pixels, keeping its shape, even), or None for its own size: when it is no
+    larger than the tile, or close."""
+    if not (width and height and box_width > 0 and box_height > 0):
+        return None
+    scale = min(box_width / width, box_height / height)
+    w, h = max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
+    if w * h > RESIZE_GAIN * width * height:
+        return None
+    return w, h
+
+
 GAP = 2  # pixels between tiles
 ZOOM_MS = 500  # a tile growing from its place in the grid to enlarged, or shrinking back
 
