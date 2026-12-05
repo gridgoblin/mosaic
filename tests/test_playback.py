@@ -1,10 +1,11 @@
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from mosaic.media import clock
-from mosaic.testing import click, hover, landed, press, type_text, wait, wait_until
+from mosaic.testing import click, hover, landed, press, wait, wait_until
 
 pytestmark = pytest.mark.gui
 
@@ -229,19 +230,43 @@ def test_the_part_bar_seeks_within_one_part(player):
     assert not bar.isEnabled() and not player.slider.isEnabled()
 
 
-def test_the_grid_boxes_allow_only_25_tiles(player):
-    player.set_grid(3, 5)
-    assert player.rows_box.maximum() == 5 and player.cols_box.maximum() == 8
+def picker_cell(picker, rows, cols):
+    """The middle of the cell giving rows x cols."""
+    return picker.cell_rect(rows - 1, cols - 1).center()
 
 
-def test_typing_in_a_grid_box(player):
-    player.cols_box.setFocus()
-    player.cols_box.lineEdit().selectAll()
-    type_text("5")  # a digit: typed, not the 5x5 shortcut
-    press(Qt.Key_Return)
-    wait(0.1)
-    assert (player.rows, player.cols) == (4, 5)
-    assert QApplication.focusWidget() is not player.cols_box  # keys are shortcuts again
+def test_the_grid_button_opens_a_picker(player):
+    assert player.grid_button.text() == "4×4"
+    player.grid_button.click()
+    picker = player.grid_picker
+    wait_until(picker.isVisible, 3, "no picker")
+    assert picker.current == (4, 4)
+    point = QPointF(picker_cell(picker, 2, 3))
+    QApplication.sendEvent(picker, QMouseEvent(QEvent.MouseMove, point, picker.mapToGlobal(point),
+                                               Qt.NoButton, Qt.NoButton, Qt.NoModifier))  # fmt: skip
+    wait_until(lambda: picker.hover == (2, 3), 3, str(picker.hover))
+    assert picker.caption() == "2 × 3 = 6 tiles"
+    assert not picker.allowed(5, 6) and picker.allowed(5, 5) and picker.allowed(6, 4)  # 25 at most
+    QTest.mouseClick(picker, Qt.LeftButton, pos=picker_cell(picker, 5, 6))
+    assert picker.isVisible() and (player.rows, player.cols) == (4, 4)  # 30: not taken
+    QTest.mouseClick(picker, Qt.LeftButton, pos=picker_cell(picker, 2, 3))
+    wait_until(lambda: not picker.isVisible(), 3, "still open")
+    assert (player.rows, player.cols) == (2, 3) and player.grid_button.text() == "2×3"
+
+
+def test_the_grid_picker_with_the_keys(player):
+    player.grid_button.click()
+    picker = player.grid_picker
+    wait_until(picker.isVisible, 3, "no picker")
+    for key in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Return):
+        QTest.keyClick(picker, key)
+    wait_until(lambda: not picker.isVisible(), 3, "still open")
+    assert (player.rows, player.cols) == (5, 5)
+    player.grid_button.click()
+    wait_until(picker.isVisible, 3, "no picker")
+    QTest.keyClick(picker, Qt.Key_Escape)
+    wait_until(lambda: not picker.isVisible(), 3, "still open")
+    assert (player.rows, player.cols) == (5, 5)
 
 
 def test_number_keys_choose_square_grids(player):
@@ -306,3 +331,18 @@ def test_each_tile_shows_its_time_at_its_top_right(player):
     player.zoom(6)
     wait(0.7)
     assert mosaic.tiles[6].clock.isVisible() and not mosaic.tiles[0].clock.isVisible()
+
+
+def test_the_enlarged_tiles_handle_on_the_parts_bar_follows_it(player):
+    player.zoom(3)
+    player.seek_zoomed(7.0)  # elsewhere than the grid
+    landed(player)
+    wait(0.2)
+    own = player.slider.own
+    assert own is not None and own[0] == 3 and own[1] == pytest.approx(7000, abs=200)
+    assert player.slider.value() == pytest.approx(player.position() * 1000, abs=200)  # the others
+    x = player.slider.value_x(own[1], 3)
+    assert player.slider.track(3)[0] + player.slider.track(3)[1] * 0.6 < x  # 7 s of 10: past the middle
+    press(Qt.Key_Escape)
+    wait(0.7)
+    assert player.slider.own is None

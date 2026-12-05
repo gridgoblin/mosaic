@@ -8,7 +8,7 @@ How to install, run and test mosaic and its plugins. Keep this file up to date w
 ~/dev/
 ├── mosaic/                 this repository: the player, and the plugin API
 ├── mosaic-tagger/          mosaic-tagger, a separate repository: markers and tags
-└── mosaic-stash/           mosaic-stash, a separate repository: Stash scenes by performers and tags
+└── mosaic-stash/           mosaic-stash, a separate repository: Stash scenes by performers and tags, and the playing video's info
 ```
 
 mosaic starts every plugin installed in its virtualenv. **None is installed by default**, not even the tagger: mosaic alone is a player.

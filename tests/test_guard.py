@@ -82,7 +82,7 @@ def test_cancelling_keeps_the_grid(player, guard):
     player.set_grid(5, 5)
     guard.answer("cancel")
     assert (player.rows, player.cols) == (4, 4)
-    assert (player.rows_box.value(), player.cols_box.value()) == (4, 4)
+    assert player.grid_button.text() == "4×4"
 
 
 def test_keeping_a_grid_too_large_is_remembered(player, guard):
