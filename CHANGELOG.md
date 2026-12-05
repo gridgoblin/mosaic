@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- The window opens at the size it had when it was closed (maximized too); closed in full screen, it keeps the size before.
 - `mosaic.plugins` also exports `expand`, `is_video` and `natural_key`: plugins find videos the way mosaic does. They only add to the API, so `API_VERSION` stays 1.
 - Grids too large for the machine: before a video opens or the grid grows, mosaic estimates the video memory and RAM the tiles need (from the video's frame size) and, if they don't fit, offers the largest grid that does. While playing, it stops the tiles before the RAM runs out, or when tiles fall back to decoding on the processor, and pauses when they drop most of their frames, then asks the same. Before, a 4K video at 5×5 filled the RAM until the system froze.
 - MIT license.

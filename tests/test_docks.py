@@ -52,3 +52,18 @@ def test_toggling_a_panel_in_the_view_menu_keeps_the_menu_open(player):
     finally:
         menu.hide()
         player.playlist_dock.setVisible(shown)
+
+
+def test_the_window_size_is_remembered(player):
+    size = player.size()
+    try:
+        player.resize(1000, 700)
+        wait_until(lambda: player.size().width() == 1000, 3, "not resized")
+        player.save_window_size()
+        player.resize(1200, 800)
+        wait_until(lambda: player.size().width() == 1200, 3, "not resized")
+        player.restore_window_size()
+        wait_until(lambda: (player.width(), player.height()) == (1000, 700), 3, str(player.size()))
+    finally:
+        player.settings.remove("window_geometry")
+        player.resize(size)

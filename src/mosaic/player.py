@@ -170,6 +170,7 @@ class Player(QMainWindow):
         self.neighbours = {}
 
         self.resize(1800, 960)
+        self.restore_window_size()
         self.setAcceptDrops(True)
         style = self.style()
 
@@ -466,6 +467,17 @@ class Player(QMainWindow):
         self.restoreState(layout)
         for dock in docks:
             dock.setHidden(hidden[dock])
+
+    def restore_window_size(self):
+        """The window's size (and maximized or not) of last time, if any."""
+        geometry = self.settings.value("window_geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+
+    def save_window_size(self):
+        """Not in full screen: the next start opens in a window, at the last size it had."""
+        if not self.isFullScreen():
+            self.settings.setValue("window_geometry", self.saveGeometry())
 
     def save_dock_layout(self):
         self.settings.setValue("dock_layout", self.saveState())
@@ -1301,6 +1313,7 @@ class Player(QMainWindow):
         self.settings.setValue("last_folder", self.last_folder)
         self.settings.setValue("grid", f"{self.rows}x{self.cols}")
         self.save_dock_layout()
+        self.save_window_size()
         self.settings.sync()
         for info in self.plugin_infos:
             if info.plugin is not None:
