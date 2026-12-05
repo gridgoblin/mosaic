@@ -24,6 +24,12 @@ decoding on the processor. The guard then remembers it, and estimates that codec
 grids with the processor's costs: every frame in RAM, and the processor's speed. A
 video of that codec decoded by the card again forgets it.
 
+With a second decoder (the processor's graphics, beside an NVIDIA card), the tiles the
+NVIDIA card can't decode in time go to it, as many as it decodes in time and the idle
+cores carry: its frames are copied through RAM (see resources.second_decoder). Its
+speed is learned as the card's; a codec it can't decode is remembered, and the video
+loaded again without it.
+
 "Keep" goes on with the grid anyway; the guard then doesn't ask again for this frame
 size and number of parts (it is remembered), nor watches this video any more for memory.
 The speed is still learned: a grid kept that plays smoothly corrects a speed learned
@@ -70,6 +76,7 @@ class Guard(QObject):
         self.samples = []  # the last checks' (share of frames dropped, frames decoded a second)
         self.processor_checked = False  # all the tiles on the processor: checked for this video
         self.decoder_noted = False  # whether the card decodes this video's codec: noted
+        self.cpu = resources.CpuMeter()  # read every check: the idle cores when a video loads
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.watch)
         self.timer.start(WATCH_INTERVAL)
@@ -156,6 +163,35 @@ class Guard(QObject):
             return None
         return int(rate / (info.fps * megapixels(info)) + 1e-6)  # 11.9999… is 12
 
+    def second_key(self, info):
+        second = self.player.second
+        return f"guard/second_fails/{second.id}/{info.codec}" if second and info.codec else None
+
+    def second_tiles(self, info, rows, cols):
+        """How many of rows × cols tiles of this video go to the second decoder: those the
+        card doesn't decode in time, as many as the second decoder does (when known) and
+        the idle cores carry (copying the frames). 0 without one, or for a codec it can't
+        decode."""
+        player = self.player
+        second, parts = player.second, rows * cols
+        if not self.enabled or second is None or info is None or not info.width or not info.codec:
+            return 0
+        if player.settings.value(self.second_key(info), False, type=bool):
+            return 0
+        in_time = self.tiles_in_time(info)
+        if in_time is None or in_time >= parts:
+            return 0
+        tiles = parts - in_time
+        rate = self.decode_rate(info, second.id)
+        if rate is not None and info.fps:
+            tiles = min(tiles, int(rate / (info.fps * megapixels(info)) + 1e-6))
+        idle, own = self.cpu.sample()
+        if idle is not None:
+            # mosaic's own use comes back too: the tiles playing now stop for these.
+            cores = idle + own - resources.CORES_LEFT
+            tiles = min(tiles, int(max(cores, 0) / resources.second_tile_cores(info.width, info.height, info.fps)))
+        return max(tiles, 0)
+
     def should_resize(self, info, rows, cols):
         """Whether to decode rows × cols tiles of this video at the tiles' size: only
         when they don't fit at the video's own size, and more of them fit so (seeking is
@@ -172,12 +208,16 @@ class Guard(QObject):
             return None
         full, resized, free_video_memory, available_ram, held = self.plan(info, rows, cols)
         in_time = self.tiles_in_time(info)
+        second = self.second_tiles(info, rows, cols)
+        if in_time is not None:
+            in_time += second
         in_memory = None if full is None else max(full, resized or 0)
         if in_time is not None and in_time < rows * cols and (in_memory is None or in_time <= in_memory):
             decoder = "The processor" if self.on_processor(info) else "The graphics card"
+            also = f" ({second} of them on the processor's graphics)" if second else ""
             text = (
                 f"This video is {info.width}×{info.height} {info.codec.upper()} at {info.fps:.0f} "
-                f"frames a second. {decoder} decodes about {in_time} tiles of it in time "
+                f"frames a second. {decoder} decodes about {in_time} tiles of it in time{also} "
                 f"(as seen on this machine), and {rows}×{cols} has {rows * cols}.\n\nPast that, the "
                 "tiles drop frames and stutter."
             )
@@ -312,13 +352,22 @@ class Guard(QObject):
 
     def watch(self):
         player = self.player
-        if not self.enabled or self.question is not None:
+        if not self.enabled:
+            return
+        self.cpu.sample()
+        if self.question is not None:
             return
         if player.current is None or player.closing or player.video_info is None:
             return
         info = player.video_info
-        hwdec = [h for h, t in zip(player.hwdec[: player.parts], player.times) if h and t is not None]
-        if len(hwdec) == player.parts and not self.decoder_noted:
+        if self.second_failed(info):
+            return
+        # The card's tiles: the second decoder's are watched by second_failed.
+        hwdec = [
+            h for n, (h, t) in enumerate(zip(player.hwdec[: player.parts], player.times))
+            if h and t is not None and not player.on_second(n)
+        ]  # fmt: skip
+        if len(hwdec) == player.parts - player.second_tiles and not self.decoder_noted:
             self.decoder_noted = True  # once a video: noting reads the card's memory
             self.note_decoder(info, hwdec)
         if not self.watching:  # kept: only the speed is learned
@@ -345,6 +394,22 @@ class Guard(QObject):
             )
             return
         self.watch_speed()
+
+    def second_failed(self, info):
+        """A tile on the second decoder decoding on the processor: it can't decode this
+        codec. Remembered, and the video loaded again without it. Whether it was."""
+        player = self.player
+        first = player.parts - player.second_tiles
+        if not any(player.hwdec[n] == "no" for n in range(first, player.parts)):
+            return False
+        key = self.second_key(info)
+        if key:
+            player.settings.setValue(key, True)
+        print(f"mosaic: the processor's graphics don't decode {info.codec.upper()}: "
+              "their tiles go back to the other decoder", file=sys.stderr)  # fmt: skip
+        fraction = player.position() / player.chunk if player.chunk else 0.0
+        player.reload(fraction)
+        return True
 
     def note_decoder(self, info, hwdec):
         """Remembers whether the card decodes this codec: all the tiles on the processor
@@ -378,11 +443,11 @@ class Guard(QObject):
         return True
 
     def watch_speed(self):
-        """Every check, the share of frames missed since the last one, and the frames
-        decoded: too many missed for SLOW_CHECKS checks, and the grid pauses and asks; few,
-        and the decoding speed seen is learned, when more than known. Missed: dropped, or
-        late, the tiles playing slower than real time (mpv slows down rather than drop
-        frames when it has no sound device to keep time with)."""
+        """Every check, the share of frames missed since the last one, and the frames each
+        decoder decoded: too many missed for SLOW_CHECKS checks, and the grid pauses and
+        asks; few, and the decoding speeds seen are learned, when more than known. Missed:
+        dropped, or late, the tiles playing slower than real time (mpv slows down rather
+        than drop frames when it has no sound device to keep time with)."""
         player = self.player
         info = player.video_info
         playing = player.playing and not player.seeking and player.mosaic.zoomed is None
@@ -392,54 +457,85 @@ class Guard(QObject):
             self.samples = []
             return
         now = time.monotonic()
-        counts = player.drop_counts[: player.parts]
         times = player.times[: player.parts]
-        # The frames the tiles went through, and those dropped: by the output (decoded,
-        # not shown) and by the decoder (not even decoded).
-        passed = sum(t or 0.0 for t in times) * info.fps
-        output_drops, decoder_drops = sum(a or 0 for a, _ in counts), sum(b or 0 for _, b in counts)
-        if self.last_drops is not None and None not in times:
-            then, passed_before, output_before, decoder_before = self.last_drops
+        # For each decoder, the frames its tiles went through, and those dropped: by the
+        # output (decoded, not shown) and by the decoder (not even decoded).
+        counts = {}
+        for n, (t, (output, decoder_drops)) in enumerate(zip(times, player.drop_counts[: player.parts])):
+            c = counts.setdefault(self.tile_decoder(n), [0, 0.0, 0, 0])
+            c[0] += 1
+            c[1] += (t or 0.0) * info.fps
+            c[2] += output or 0
+            c[3] += decoder_drops or 0
+        if self.last_drops is not None and None not in times and counts.keys() == self.last_drops[1].keys():
+            then, before = self.last_drops
             elapsed = now - then
-            decoded = (passed - passed_before) - (decoder_drops - decoder_before)
-            shown = decoded - (output_drops - output_before)
-            due = info.fps * player.parts * elapsed  # the frames that should have been shown
-            share = min(max(1 - shown / max(due, 1), 0.0), 1.0)
-            rate = decoded / elapsed  # frames decoded a second, all tiles
-            if 0 <= rate <= 4 * info.fps * player.parts:  # not across a jump (a tile looping)
-                self.samples = [*self.samples, (share, rate)][-SLOW_CHECKS:]
+            groups, shown_all = {}, 0.0
+            for decoder, (tiles, passed, output, dropped) in counts.items():
+                _, passed_before, output_before, dropped_before = before[decoder]
+                decoded = (passed - passed_before) - (dropped - dropped_before)
+                shown = decoded - (output - output_before)
+                shown_all += shown
+                # (tiles, frames decoded a second, share missed)
+                groups[decoder] = (tiles, decoded / elapsed, 1 - shown / max(info.fps * tiles * elapsed, 1))
+            share = min(max(1 - shown_all / max(info.fps * player.parts * elapsed, 1), 0.0), 1.0)
+            if all(0 <= rate <= 4 * info.fps * tiles for tiles, rate, _ in groups.values()):  # not across a jump
+                self.samples = [*self.samples, (share, groups)][-SLOW_CHECKS:]
             self.slow_checks = self.slow_checks + 1 if share > SLOW_DROPS else 0
             if self.slow_checks >= SLOW_CHECKS:
                 self.slow_checks = 0
                 self.too_slow(share)
                 return
-            decoder = self.decoding_now()
-            if decoder and len(self.samples) == SLOW_CHECKS and all(sh <= SMOOTH_DROPS for sh, _ in self.samples):
-                mean = sum(r for _, r in self.samples) / SLOW_CHECKS
-                self.learn_rate(info, mean * megapixels(info), only_more=True, decoder=decoder)
-        self.last_drops = (now, passed, output_drops, decoder_drops)
+            if len(self.samples) == SLOW_CHECKS and all(sh <= SMOOTH_DROPS for sh, _ in self.samples):
+                for decoder, (_, rate, _) in self.mean_groups().items():
+                    if decoder:
+                        self.learn_rate(info, rate * megapixels(info), only_more=True, decoder=decoder)
+        self.last_drops = (now, {d: tuple(c) for d, c in counts.items()})
 
-    def decoding_now(self):
-        """What decodes the tiles now: "processor", the card, or None when it's both (some
-        tiles fell back: their speed is neither's)."""
-        hwdec = [h for h in self.player.hwdec[: self.player.parts] if h]
-        if not hwdec or ("no" in hwdec and any(h != "no" for h in hwdec)):
+    def tile_decoder(self, n):
+        """What decodes tile n: the second decoder, the processor or the card (their ids,
+        as their speeds are learned under), or None when unknown or fallen back."""
+        player = self.player
+        h = player.hwdec[n]
+        if player.on_second(n):
+            return player.second.id if h and h != "no" else None
+        if not h:
             return None
-        return "processor" if "no" in hwdec else resources.gpu_id()
+        if h == "no":
+            # The card's tiles all on the processor: it doesn't decode the codec. Some
+            # only: they fell back (their speed is neither's).
+            card = player.hwdec[: player.parts - player.second_tiles]
+            return "processor" if all(x == "no" for x in card) else None
+        return resources.gpu_id()
+
+    def mean_groups(self):
+        """{decoder: (tiles, frames decoded a second, share missed)} over the samples."""
+        groups = {}
+        for _, sample in self.samples:
+            for decoder, (tiles, rate, missed) in sample.items():
+                groups.setdefault(decoder, []).append((tiles, rate, missed))
+        return {
+            d: (v[0][0], sum(r for _, r, _ in v) / len(v), sum(m for _, _, m in v) / len(v))
+            for d, v in groups.items()
+        }
 
     def too_slow(self, share):
-        """The tiles can't keep up: what they still decoded is what the card can, so the
-        grid offered is as many tiles as that decodes in time."""
+        """The tiles can't keep up. A decoder whose tiles missed too many frames decodes
+        what they still decoded: that is learned, and it keeps as many tiles as that
+        decodes in time; a decoder whose tiles kept up keeps them all."""
         player = self.player
         info = player.video_info
         rows, cols = player.rows, player.cols
-        rates = [r for _, r in self.samples]
-        decoder = self.decoding_now()
-        if rates and info.fps:
-            mean = sum(rates) / len(rates)
-            if decoder:
-                self.learn_rate(info, mean * megapixels(info), decoder=decoder)
-            tiles = int(mean / info.fps + 1e-6)
+        groups = self.mean_groups()
+        if groups and info.fps:
+            tiles = 0
+            for decoder, (count, rate, missed) in groups.items():
+                if missed > SLOW_DROPS:
+                    if decoder:
+                        self.learn_rate(info, rate * megapixels(info), decoder=decoder)
+                    tiles += int(rate / info.fps + 1e-6)
+                else:
+                    tiles += count
         else:
             tiles = int(player.parts * (1 - min(share, 0.95)))
         tiles = max(tiles, 1)

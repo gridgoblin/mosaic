@@ -13,6 +13,8 @@ import glob
 import math
 import os
 import subprocess
+import time
+from typing import NamedTuple
 
 from .tiles import MAX_PARTS
 
@@ -84,6 +86,91 @@ def gpu_id():
         name = "+".join(dict.fromkeys(names)) or "unknown"
         _gpu = "".join(c if c.isalnum() or c in ":+-" else "_" for c in name)
     return _gpu
+
+
+# A second decoder: the processor's own graphics (Intel), or another card, beside the
+# NVIDIA card that shows the tiles. Its frames can't go to the NVIDIA card directly: each
+# one is copied through RAM at full size (vaapi-copy), which costs the processor about
+# 0.8 of a core for a 4K tile at 30 frames a second (measured on an i7-9700K with its UHD
+# 630: 6 such tiles beside 6 on an RTX 2080 showed 98% of their frames, against 31% for
+# the 12 on the card). Tiles go to it only when the NVIDIA decoder can't keep up, as many
+# as the cores left idle carry. Its tiles' textures still take the NVIDIA card's memory,
+# a little less than its own tiles decoded small, and a little more RAM: the estimates
+# for the card's tiles cover them.
+VA_DRIVERS = {"i915": ("iHD", "i965"), "xe": ("iHD",), "amdgpu": ("radeonsi",)}
+VA_DRIVER_DIRS = ("/usr/lib64/dri", "/usr/lib/x86_64-linux-gnu/dri", "/usr/lib/dri",
+                  "/usr/lib64/dri-nonfree", "/usr/lib/x86_64-linux-gnu/dri-nonfree")  # fmt: skip
+SECOND_TILE_CORES = 3.2  # cores to copy a gigapixel a second
+CORES_LEFT = 1.0  # cores left to the rest of mosaic and the desktop
+_second = None
+
+
+class SecondDecoder(NamedTuple):
+    device: str  # its render node, such as /dev/dri/renderD128
+    driver: str  # the VA-API driver for it, such as iHD
+    id: str  # its PCI ids, to learn its speeds under: "8086:3e98"
+
+
+def second_decoder():
+    """The decoder besides the NVIDIA card's, or None: a render node of another chip whose
+    VA-API driver is installed."""
+    global _second
+    if _second is None:
+        _second = False
+        if can_resize():
+            dirs = [d for d in os.environ.get("LIBVA_DRIVERS_PATH", "").split(":") if d]
+            dirs += VA_DRIVER_DIRS
+            for node in sorted(glob.glob("/sys/class/drm/renderD*")):
+                device = os.path.join(node, "device")
+                driver = os.path.basename(os.path.realpath(os.path.join(device, "driver")))
+                found = [
+                    name for name in VA_DRIVERS.get(driver, ())
+                    if any(os.path.exists(os.path.join(d, f"{name}_drv_video.so")) for d in dirs)
+                ]  # fmt: skip
+                if not found:
+                    continue
+                try:
+                    with open(f"{device}/vendor") as v, open(f"{device}/device") as d:
+                        ids = f"{v.read().strip()[2:]}:{d.read().strip()[2:]}"
+                except OSError:
+                    continue
+                _second = SecondDecoder(f"/dev/dri/{os.path.basename(node)}", found[0], ids)
+                break
+    return _second or None
+
+
+def second_tile_cores(width, height, fps):
+    """The processor cores one tile on the second decoder takes."""
+    return SECOND_TILE_CORES * width * height * (fps or 30) / 1e9
+
+
+class CpuMeter:
+    """The processor's idle cores, and mosaic's own use, between two readings."""
+
+    def __init__(self):
+        self.last = self.read()
+        self.idle, self.own = None, 0.0
+
+    @staticmethod
+    def read():
+        try:
+            with open("/proc/stat") as f:
+                fields = [int(x) for x in f.readline().split()[1:]]
+            with open(f"/proc/{os.getpid()}/stat") as f:
+                own = f.read().rsplit(")", 1)[1].split()
+            return time.monotonic(), fields[3] + fields[4], int(own[11]) + int(own[12])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def sample(self):
+        """(idle cores, cores mosaic uses) since the last sample, or (None, 0.0)."""
+        now = self.read()
+        if now is not None and self.last is not None and now[0] - self.last[0] > 0.2:
+            hz, elapsed = os.sysconf("SC_CLK_TCK"), now[0] - self.last[0]
+            self.idle = (now[1] - self.last[1]) / hz / elapsed
+            self.own = (now[2] - self.last[2]) / hz / elapsed
+            self.last = now
+        return self.idle, self.own
 
 
 def free_video_memory():

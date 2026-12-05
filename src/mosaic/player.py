@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import config
+from . import config, resources
 from .guard import Guard
 from .media import (
     VIDEO_EXTENSIONS,
@@ -159,6 +159,13 @@ class Player(QMainWindow):
         # Whether the tiles decode it at their own size, not the video's: only when the
         # grid wouldn't fit otherwise (see Guard.should_resize).
         self.resizing = False
+        # A second decoder (the processor's graphics) for the tiles the NVIDIA card can't
+        # decode in time: the last second_tiles of the grid (see Guard.second_tiles).
+        # mosaic's own VA-API goes to its driver: the NVIDIA tiles decode through CUDA.
+        self.second = resources.second_decoder()
+        if self.second is not None:
+            os.environ["LIBVA_DRIVER_NAME"] = self.second.driver
+        self.second_tiles = 0
         self.guard = Guard(self, enabled=guard)
         self.tile_seeking = []
         self.tile_ended = []  # stopped on the file's last frame (the last part only)
@@ -532,6 +539,7 @@ class Player(QMainWindow):
                 # Fewer decoded frames kept ahead on the card: 6 by default, about 200
                 # MiB a 4K tile, for nothing visible.
                 hwdec_extra_frames=1,
+                **({"vaapi_device": self.second.device} if self.second is not None else {}),
                 input_default_bindings=False,
                 osc=False,
                 keep_open="always",
@@ -846,6 +854,7 @@ class Player(QMainWindow):
         self.slider.set_segments(self.parts)  # one handle per part, split by black lines
         # Decided before loaded_info changes: the memory held is the old video's.
         self.resizing = self.guard.should_resize(self.video_info, self.rows, self.cols)
+        self.second_tiles = self.guard.second_tiles(self.video_info, self.rows, self.cols)
         self.loaded_info = self.video_info
         self.zoom_slider.setRange(0, int(self.chunk * 1000))
         t = fraction * self.chunk
@@ -889,9 +898,13 @@ class Player(QMainWindow):
             return self.grid_box(1, 1)
         return self.grid_box(self.rows, self.cols)
 
+    def on_second(self, n):
+        """Whether tile n decodes on the second decoder."""
+        return n >= self.parts - self.second_tiles
+
     def wanted_size(self, n):
         info = self.loaded_info
-        if info is None or not self.resizing:
+        if info is None or not self.resizing or self.on_second(n):
             return None
         return decode_size(info.width, info.height, *self.tile_box(n))
 
@@ -901,7 +914,8 @@ class Player(QMainWindow):
         # For this file only; %length% quotes values holding commas or equal signs.
         options = {
             "start": f"{target:.3f}",
-            "hwdec": HWDEC if size is None else RESIZING_HWDEC,
+            # vaapi-copy: the second decoder's frames can't reach the NVIDIA card otherwise.
+            "hwdec": "vaapi-copy" if self.on_second(n) else HWDEC if size is None else RESIZING_HWDEC,
             "vd-lavc-o": "" if size is None else f"resize={size[0]}x{size[1]}",
         }
         quoted = ",".join(f"{key}=%{len(value)}%{value}" for key, value in options.items())
@@ -933,6 +947,7 @@ class Player(QMainWindow):
             send(player, "stop")
         self.current = None
         self.loaded_info = None
+        self.second_tiles = 0
         self.chunk = 0.0
         self.seeking = False
         self.unzoom_without_seeking()
