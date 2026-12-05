@@ -53,7 +53,7 @@ Delete takes the videos selected in the playlist out of it, and nothing else. **
 
 ### Grid
 
-Rows × columns, with as many parts as cells, up to 25. Choose it with `--grid 3x5` (or `-g 3x5`), the **Grid** boxes at the bottom of the window, or the keys 3, 4 and 5 for a 3×3, 4×4 or 5×5 grid. The boxes allow only grids of 25 cells or fewer: with 3 rows, up to 8 columns. Changing the grid keeps the same point in the parts (halfway stays halfway), and the last grid used is remembered.
+Rows × columns, with as many parts as cells, up to 25. Choose it with `--grid 3x5` (or `-g 3x5`), the grid button at the bottom of the window, or the keys 3, 4 and 5 for a 3×3, 4×4 or 5×5 grid. The button opens a 6×6 picker: hovering a cell lights it and every cell above and to its left, the grid it gives; a click takes it (the arrows and Enter work too). Cells past 25 tiles are greyed out. Wider grids, such as 3×8, come from `--grid`. Changing the grid keeps the same point in the parts (halfway stays halfway), and the last grid used is remembered.
 
 On a wide screen, more columns than rows keep the tiles closer to the video's shape. On an ultrawide 21:9 screen with 16:9 videos, 3×4 and 4×6 fill the tiles best, and 3×5 nearly as well, where 4×4 leaves wide black bands on each side of every tile.
 

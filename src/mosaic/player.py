@@ -7,7 +7,7 @@ import time
 
 from mpv import MPV
 from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimer
-from PySide6.QtGui import QAction, QBrush, QKeySequence
+from PySide6.QtGui import QAction, QBrush, QKeySequence, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QSpinBox,
     QStyle,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -47,16 +48,10 @@ from .plugins import installer, loader
 from .plugins.api import PluginContext
 from .thumbnails import Thumbnailer
 from .tiles import DEFAULT_GRID, MAX_PARTS, Mosaic, Tile, grid_shape, parse_grid, send
-from .widgets import Preview, SeekSlider, button, keep_open_on_toggle
+from .widgets import GridPicker, Preview, SeekSlider, button, grid_icon, keep_open_on_toggle
 
 PRESETS = {Qt.Key_3: (3, 3), Qt.Key_4: (4, 4), Qt.Key_5: (5, 5)}  # keys for square grids
-
-
-# Keys the rows and columns boxes keep while being typed in; the others stay shortcuts.
-GRID_BOX_KEYS = {
-    *range(Qt.Key_0, Qt.Key_9 + 1),
-    Qt.Key_Backspace, Qt.Key_Delete, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape,
-}  # fmt: skip
+GRID_PICKER_SIZE = 6  # the grid button's picker: 6 rows of 6 cells
 
 
 SEEK_STEP = 5.0  # seconds, for the arrow keys
@@ -217,25 +212,20 @@ class Player(QMainWindow):
         self.volume_label = QLabel()
         self.volume_label.setFixedWidth(40)
 
-        # The grid: rows x columns, as many parts as cells. A wide screen fits more
-        # columns than rows.
-        self.rows_box = QSpinBox()
-        self.cols_box = QSpinBox()
-        tip = (
-            f"The grid: rows × columns, as many parts as cells (up to {MAX_PARTS}).\n"
+        # The grid: rows x columns, as many parts as cells. A button shows it; clicking
+        # it opens a 6x6 picker. A wide screen fits more columns than rows.
+        self.grid_button = QToolButton()
+        self.grid_button.setFocusPolicy(Qt.NoFocus)
+        self.grid_button.setIcon(grid_icon(self.grid_button.palette().color(QPalette.ButtonText)))
+        self.grid_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.grid_button.setToolTip(
+            f"The grid: rows × columns, as many parts as cells (up to {MAX_PARTS}). Click to choose.\n"
             "3, 4, 5: a 3×3, 4×4 or 5×5 grid"
         )
-        for box in (self.rows_box, self.cols_box):
-            box.setFocusPolicy(Qt.ClickFocus)  # not the window's first focus
-            box.setKeyboardTracking(False)  # typing "12" doesn't go through 1
-            box.setToolTip(tip)
-            box.setAlignment(Qt.AlignRight)
-        self.rows_box.setToolTip("Rows\n" + tip)
-        self.cols_box.setToolTip("Columns\n" + tip)
+        self.grid_picker = GridPicker(GRID_PICKER_SIZE, MAX_PARTS, self)
+        self.grid_picker.picked.connect(lambda rows, cols: self.set_grid(rows, cols))
+        self.grid_button.clicked.connect(lambda: self.grid_picker.open((self.rows, self.cols), self.grid_button))
         self.show_grid()
-        self.rows_box.valueChanged.connect(lambda rows: self.set_grid(rows, self.cols))
-        self.cols_box.valueChanged.connect(lambda cols: self.set_grid(self.rows, cols))
-        self.grid_boxes = (self.rows_box, self.cols_box)
 
         # The zoomed tile's own time bar, shown only while a tile is zoomed.
         self.zoom_title = QLabel()
@@ -350,10 +340,7 @@ class Player(QMainWindow):
         controls.addStretch(1)
         controls.addWidget(self.time_label)
         controls.addSpacing(12)
-        controls.addWidget(QLabel("Grid"))
-        controls.addWidget(self.rows_box)
-        controls.addWidget(QLabel("×"))
-        controls.addWidget(self.cols_box)
+        controls.addWidget(self.grid_button)
         controls.addSpacing(12)
         controls.addWidget(self.mute_button)
         controls.addWidget(self.volume_slider)
@@ -565,13 +552,8 @@ class Player(QMainWindow):
             return grid_shape(parts) if 1 <= parts <= MAX_PARTS else DEFAULT_GRID
 
     def show_grid(self):
-        """Shows the grid in its boxes, each allowing only what keeps the grid within
-        MAX_PARTS tiles."""
-        for box, value, other in ((self.rows_box, self.rows, self.cols), (self.cols_box, self.cols, self.rows)):
-            box.blockSignals(True)
-            box.setRange(1, MAX_PARTS // other)
-            box.setValue(value)
-            box.blockSignals(False)
+        """Shows the grid on its button."""
+        self.grid_button.setText(f"{self.rows}×{self.cols}")
 
     def set_grid(self, rows, cols, check=True, reload=True):
         """Changes the grid, staying at the same point in the parts: halfway through
@@ -1202,19 +1184,13 @@ class Player(QMainWindow):
                     return True
             if key == Qt.Key_Shift:
                 return super().eventFilter(obj, event)
-            in_grid_box = focus in self.grid_boxes
-            if in_text and not in_grid_box:
+            if in_text:
                 # Typing in a text field: the keys are text, Esc goes back to the video.
                 if key == Qt.Key_Escape:
                     focus.clearFocus()
                     return True
                 if key in (Qt.Key_Return, Qt.Key_Enter):
                     QTimer.singleShot(0, focus.clearFocus)  # after it takes what was typed
-                return False
-            if in_grid_box and key in GRID_BOX_KEYS:
-                if key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
-                    # The box takes the number typed, then the keys are shortcuts again.
-                    QTimer.singleShot(0, focus.clearFocus)
                 return False
             if self.handle_key(key, event.modifiers()):
                 return True
